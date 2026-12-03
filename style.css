@@ -78,3 +78,7 @@ textarea{min-height:130px;resize:vertical;line-height:1.6}
 .share{background:#f1f5f9;border-radius:14px;padding:12px;font-size:13px;direction:ltr;text-align:left;word-break:break-all;color:#475569;margin-top:10px;max-height:72px;overflow:hidden}
 
 #toast{position:fixed;bottom:calc(24px + env(safe-area-inset-bottom));left:50%;transform:translateX(-50%);background:#0f172a;color:#fff;padding:12px 20px;border-radius:14px;font-size:15px;box-shadow:0 10px 30px rgba(0,0,0,.2);z-index:9}
+.sheet{position:fixed;inset:0;background:rgba(15,23,42,.45);backdrop-filter:blur(4px);display:flex;align-items:flex-end;justify-content:center;z-index:8;animation:fade .2s}
+.sheet .card{width:100%;max-width:480px;border-radius:26px 26px 0 0;margin:0;padding:24px 20px calc(20px + env(safe-area-inset-bottom));animation:up .25s ease}
+@keyframes fade{from{opacity:0}}
+@keyframes up{from{transform:translateY(100%)}}

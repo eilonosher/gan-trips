@@ -15,6 +15,8 @@ const I = {
   wa: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 2a10 10 0 00-8.6 15.1L2 22l5-1.3A10 10 0 1012 2zm0 18.2a8.2 8.2 0 01-4.2-1.2l-.3-.2-3 .8.8-2.9-.2-.3A8.2 8.2 0 1112 20.2zm4.5-6.1c-.2-.1-1.5-.7-1.7-.8s-.4-.1-.6.1-.6.8-.8 1-.3.2-.5.1a6.7 6.7 0 01-3.3-2.9c-.3-.4.2-.4.7-1.3.1-.2 0-.3 0-.4l-.8-1.8c-.2-.5-.4-.4-.6-.4h-.5a1 1 0 00-.7.3 3 3 0 00-.9 2.2 5.2 5.2 0 001.1 2.7 11.8 11.8 0 004.5 4c1.7.7 2.3.8 3.2.6a2.7 2.7 0 001.8-1.3 2.2 2.2 0 00.2-1.3c-.1-.1-.3-.2-.5-.3z"/></svg>',
   copy: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15V5a2 2 0 012-2h10"/></svg>',
   swap: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 16l-4-4 4-4M3 12h14M17 8l4 4-4 4"/></svg>',
+  bell: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 8a6 6 0 1112 0c0 7 3 9 3 9H3s3-2 3-9M10.3 21a1.9 1.9 0 003.4 0"/></svg>',
+  cal: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4.5" width="18" height="16.5" rx="2.5"/><path d="M3 9.5h18M8 3v3M16 3v3"/></svg>',
   alert: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l10 18H2z"/><path d="M12 10v4M12 17.5v.5"/></svg>',
 };
 const COLORS = ['#6366f1', '#ec4899', '#f59e0b', '#10b981', '#06b6d4', '#8b5cf6', '#ef4444', '#14b8a6'];
@@ -51,6 +53,35 @@ function sendWhatsApp(text) {
   const phone = normPhone(cfg.phone);
   location.href = (phone ? `https://wa.me/${phone}` : 'https://wa.me/') + '?text=' + encodeURIComponent(text);
 }
+const remindAt = t => t.eta || t.start + (cfg.remind || 120) * 60000;
+function icsFile(t) {
+  const f = d => new Date(d).toISOString().replace(/[-:]/g, '').replace(/\.\d+/, '');
+  const at = remindAt(t), url = linkFor(cfg);
+  const e = v => String(v).replace(/[\\;,]/g, m => '\\' + m).replace(/\n/g, '\\n');
+  const fold = l => { const out = []; let cur = '', n = 0; for (const ch of l) { const b = new TextEncoder().encode(ch).length; if (n + b > 73) { out.push(cur); cur = ' '; n = 1; } cur += ch; n += b; } out.push(cur); return out.join('\r\n'); };
+  const txt = [
+    'BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//gan-trips//HE', 'CALSCALE:GREGORIAN', 'METHOD:PUBLISH',
+    'BEGIN:VEVENT', `UID:trip-${t.start}@gan-trips`, `DTSTAMP:${f(Date.now())}`, `DTSTART:${f(at)}`, `DTEND:${f(at + 15 * 60000)}`,
+    `SUMMARY:${e('לעדכן חזרה מהטיול – ' + t.dest)}`, `DESCRIPTION:${e('חזרתם? לסמן "חזרנו לגן" באפליקציה: ' + url)}`, `URL:${url}`,
+    'BEGIN:VALARM', 'ACTION:DISPLAY', `DESCRIPTION:${e('לעדכן חזרה מהטיול – ' + t.dest)}`, 'TRIGGER:PT0M', 'END:VALARM',
+    'END:VEVENT', 'END:VCALENDAR'].map(fold).join('\r\n');
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([txt], { type: 'text/calendar;charset=utf-8' }));
+  a.download = 'tizkoret-tiyul.ics';
+  document.body.appendChild(a); a.click(); a.remove();
+}
+let notifTimer;
+function scheduleNotif(t) {
+  clearTimeout(notifTimer);
+  if (!('Notification' in window) || Notification.permission !== 'granted') return;
+  const ms = remindAt(t) - Date.now();
+  if (ms <= 0 || ms > 2 ** 31 - 1) return;
+  notifTimer = setTimeout(() => {
+    if (!LS.get('trip')) return;
+    const body = `חזרתם מ${t.dest}? לסמן "חזרנו לגן" ולשלוח הודעה`;
+    navigator.serviceWorker?.ready.then(r => r.showNotification('תזכורת: לעדכן חזרה מהטיול', { body, icon: 'icon.svg', tag: 'trip', requireInteraction: true })).catch(() => new Notification('תזכורת: לעדכן חזרה מהטיול', { body }));
+  }, ms);
+}
 const outMsg = t => `🚌 *יציאה לטיול*\nגן: ${cfg.gan}\nגננת: ${me()}\nיעד: ${t.dest}\nילדים: ${t.kids}\nאנשי צוות: ${t.staff}\nשעת יציאה: ${hhmm(t.start)}` + (t.eta ? `\nחזרה משוערת: ${hhmm(t.eta)}` : '');
 
 const topBar = (sub) => `
@@ -74,7 +105,7 @@ function render(force) {
   else if (location.hash.includes('setup') || !cfg) screen = 'setup';
   else if (!me() || !teachers().includes(me())) screen = 'pick';
   else if (LS.get('trip')) screen = 'trip';
-  else if (screen !== 'done') screen = 'home';
+  else screen = LS.get('showDone') ? 'done' : 'home';
   ({ setup: setupScreen, pick: pickScreen, home: homeScreen, trip: tripScreen, done: doneScreen })[screen]();
   window.scrollTo(0, 0);
 }
@@ -89,6 +120,9 @@ function setupScreen() {
       <div class="field"><div class="lbl">${I.users}שמות הגננות</div>
         <textarea id="teachers" placeholder="שם בכל שורה&#10;רותי&#10;מיכל">${esc(c.teachers.join('\n'))}</textarea>
         <div class="hint">גננת חדשה יכולה גם להוסיף את עצמה מתוך האפליקציה.</div></div>
+      <div class="field"><div class="lbl">${I.bell}תזכורת לגננת לעדכן על חזרה</div>
+        <div class="stepper"><button type="button" data-step="remind" data-d="15">+</button><input id="remind" type="number" inputmode="numeric" min="15" step="15" value="${esc(c.remind || 120)}"><button type="button" data-step="remind" data-d="-15">−</button></div>
+        <div class="hint">כמה דקות אחרי היציאה להזכיר לגננת לסמן "חזרנו". אם הגננת רושמת שעת חזרה, התזכורת תהיה בשעה הזו.</div></div>
       <div class="field"><div class="lbl">${I.wa}למי נשלחת ההודעה בוואטסאפ</div>
         <input id="phone" inputmode="tel" dir="ltr" style="text-align:right" value="${esc(c.phone)}" placeholder="050-1234567">
         <div class="hint">מספר של המנהלת. אם משאירים ריק, הגננת בוחרת בכל פעם למי לשלוח, למשל קבוצת הצוות.</div></div>
@@ -96,11 +130,13 @@ function setupScreen() {
     </div>
     <div id="out"></div>
     ${cfg ? `<div class="foot"><button class="link" id="back">חזרה לאפליקציה</button></div>` : ''}`;
+  bindSteppers();
   if (cfg) $('#back').onclick = () => { history.replaceState(null, '', location.pathname + '#c=' + b64e(cfg)); render(); };
   $('#save').onclick = () => {
     const nc = {
       gan: $('#gan').value.trim(),
       phone: $('#phone').value.trim(),
+      remind: Math.max(15, Math.round(+$('#remind').value || 120)),
       teachers: [...new Set($('#teachers').value.split('\n').map(s => s.trim()).filter(Boolean))],
     };
     if (!nc.gan) return toast('חסר שם המעון');
@@ -134,10 +170,20 @@ function pickScreen() {
     <div class="foot"><button class="link" id="admin">${I.gear}ניהול (למנהלת)</button></div>`;
   app.querySelectorAll('[data-i]').forEach(b => b.onclick = () => { localStorage.setItem('me', teachers()[+b.dataset.i]); render(); });
   $('#add').onclick = () => {
-    const n = (prompt('מה השם שלך?') || '').trim();
-    if (!n) return;
-    if (!teachers().includes(n)) LS.set('extraTeachers', [...extras(), n]);
-    localStorage.setItem('me', n); render();
+    const sheet = document.createElement('div');
+    sheet.className = 'sheet';
+    sheet.innerHTML = `<div class="card"><div class="field"><div class="lbl">${I.plus}מה השם שלך?</div><input id="newName" placeholder="השם שלך"></div><button class="btn" id="addOk">הוספה</button><div class="center"><button class="link" id="addNo">ביטול</button></div></div>`;
+    document.body.appendChild(sheet);
+    $('#newName').focus();
+    const close = () => sheet.remove();
+    sheet.onclick = e => { if (e.target === sheet) close(); };
+    $('#addNo').onclick = close;
+    $('#addOk').onclick = () => {
+      const n = $('#newName').value.trim();
+      if (!n) return toast('מה השם שלך?');
+      if (!teachers().includes(n)) LS.set('extraTeachers', [...extras(), n]);
+      localStorage.setItem('me', n); close(); render();
+    };
   };
   $('#admin').onclick = () => render('setup');
 }
@@ -171,6 +217,7 @@ function homeScreen() {
     const t = { start: Date.now(), dest, kids, staff, eta };
     LS.set('last', { dest, kids, staff });
     LS.set('trip', t);
+    LS.set('showDone', null);
     render();
     sendWhatsApp(outMsg(t));
   };
@@ -192,6 +239,11 @@ function tripScreen() {
       </div>
       <div id="late"></div>
     </section>
+    <div class="card remind">
+      <div class="lbl">${I.bell}תזכורת לעדכן חזרה: ${hhmm(remindAt(t))}</div>
+      <div class="hint">כדי שהתזכורת תקפוץ גם כשהאפליקציה סגורה, מוסיפים אותה ליומן של הטלפון.</div>
+      <button class="btn soft" id="cal" style="margin-top:12px">${I.cal}הוספת תזכורת ליומן</button>
+    </div>
     <div class="card">${stepper('kidsBack', t.kids, I.kid, 'כמה ילדים חזרו?')}</div>
     <button class="btn big ok" id="back">${I.check}חזרנו לגן</button>
     <div class="foot">
@@ -201,11 +253,16 @@ function tripScreen() {
   bindSteppers();
   const tick = () => {
     $('#timer').textContent = clock(Date.now() - t.start);
-    const late = t.eta && Date.now() > t.eta;
-    $('#hero').classList.toggle('late', !!late);
-    $('#late').innerHTML = late ? `<div class="warn">${I.alert}עברה שעת החזרה המשוערת</div>` : '';
+    const late = Date.now() > remindAt(t);
+    $('#hero').classList.toggle('late', late);
+    $('#late').innerHTML = late ? `<div class="warn">${I.alert}${t.eta ? 'עברה שעת החזרה המשוערת' : 'הגיע הזמן לעדכן על חזרה'}. חזרתם? לסמן למטה</div>` : '';
   };
   tick(); render.tick = setInterval(tick, 1000);
+  scheduleNotif(t);
+  $('#cal').onclick = () => {
+    icsFile(t); toast('פותחים את הקובץ ומאשרים הוספה ליומן');
+    if ('Notification' in window && Notification.permission === 'default') Promise.resolve(Notification.requestPermission()).then(() => scheduleNotif(t)).catch(() => {});
+  };
   $('#back').onclick = () => {
     const v = $('#kidsBack').value, back = +v;
     if (v === '' || back < 0) return toast('כמה ילדים חזרו?');
@@ -214,7 +271,8 @@ function tripScreen() {
     const msg = `✅ *חזרנו מהטיול*\nגן: ${cfg.gan}\nגננת: ${me()}\nיעד: ${t.dest}\nילדים שחזרו: ${back} מתוך ${t.kids}\nשעת חזרה: ${hhmm(now)} (משך הטיול: ${dur(now - t.start)})` + warn;
     LS.set('trip', null);
     LS.set('lastDone', { dest: t.dest, back, kids: t.kids, at: now, took: now - t.start, msg });
-    render('done');
+    LS.set('showDone', true);
+    render();
     sendWhatsApp(msg);
   };
   $('#resend').onclick = () => sendWhatsApp(outMsg(t));
@@ -233,7 +291,7 @@ function doneScreen() {
     </div>
     <button class="btn big go" id="new">${I.bus}טיול חדש</button>
     <div class="foot"><button class="link" id="resend">${I.wa}שליחה חוזרת של הודעת החזרה</button></div>`;
-  $('#new').onclick = () => render('home');
+  $('#new').onclick = () => { LS.set('showDone', null); render(); };
   $('#resend').onclick = () => d.msg && sendWhatsApp(d.msg);
 }
 
