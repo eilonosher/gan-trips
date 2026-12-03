@@ -1,0 +1,10 @@
+{
+  "name": "gan-trips",
+  "private": true,
+  "scripts": {
+    "test": "node --test --test-concurrency=1 tests/"
+  },
+  "devDependencies": {
+    "playwright-core": "1.47.2"
+  }
+}
