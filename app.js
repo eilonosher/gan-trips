@@ -28,10 +28,11 @@ const b64e = o => btoa(unescape(encodeURIComponent(JSON.stringify(o)))).replace(
 const b64d = s => JSON.parse(decodeURIComponent(escape(atob(s.replace(/-/g, '+').replace(/_/g, '/')))));
 
 // ---------- local state (falls back to memory when storage is blocked or full) ----------
+// mem only holds values whose write failed, so another tab's changes in storage are never shadowed
 const mem = {};
 const store = {
-  get(k) { try { const v = localStorage.getItem(k); if (v != null) return v; } catch { /* blocked */ } return k in mem ? mem[k] : null; },
-  set(k, v) { mem[k] = v; try { localStorage.setItem(k, v); } catch { /* blocked or full */ } },
+  get(k) { if (k in mem) return mem[k]; try { return localStorage.getItem(k); } catch { return null; } },
+  set(k, v) { try { localStorage.setItem(k, v); delete mem[k]; } catch { mem[k] = v; } },
   del(k) { delete mem[k]; try { localStorage.removeItem(k); } catch { /* blocked */ } },
 };
 const LS = { get: k => { try { return JSON.parse(store.get(k)); } catch { return null; } }, set: (k, v) => v == null ? store.del(k) : store.set(k, JSON.stringify(v)) };
