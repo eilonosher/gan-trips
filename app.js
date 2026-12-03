@@ -200,9 +200,9 @@ let screen = null;
 function route() {
   if (wantsSetup() || !cfg) return 'setup';
   if (getTrip()) return 'trip';
-  if (!me() || !teachers().includes(me())) return 'pick';
   const d = LS.get('lastDone');
-  return LS.get('showDone') && d && sameDay(d.at) ? 'done' : 'home';
+  if (LS.get('showDone') && d && sameDay(d.at)) return 'done';
+  return !me() || !teachers().includes(me()) ? 'pick' : 'home';
 }
 // keep the settings in the address, so "add to home screen" (iOS keeps its own storage) and reloads always carry them
 function keepLink() {
