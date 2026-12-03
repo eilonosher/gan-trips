@@ -707,6 +707,7 @@ function dashScreen() {
         <div class="${late.length ? 'r' : ''}"><b>${st ? late.length : '–'}</b><span>באיחור</span></div>
         <div><b>${st ? back.length : '–'}</b><span>חזרו</span></div>
       </section>
+      <div class="wstrip">${I.hist}<b>מוצגות רק ${KEEP_H} השעות האחרונות</b><span>אין היסטוריה</span></div>
       <div class="dgrid"><div class="dcol">
         <h2 class="dsec">בטיול עכשיו<span>${out.length}</span></h2>
         ${out.length ? out.map(tripCard).join('') : `<div class="dempty">${st ? `<span>${I.check}</span><b>אין קבוצות בחוץ</b><small>כשגננת תלחץ "יוצאים לטיול" היא תופיע כאן מיד</small>` : `<span class="spin">${I.refresh}</span><b>טוען…</b>`}</div>`}
