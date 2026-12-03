@@ -135,13 +135,16 @@ function icsFile(t) {
   a.download = 'tizkoret-tiyul.ics';
   document.body.appendChild(a); a.click(); a.remove();
 }
-let notifTimer;
+let notifTimer, notifAt;
 function scheduleNotif(t) {
-  clearTimeout(notifTimer);
+  const at = remindAt(t);
+  if (notifTimer && at === notifAt) return;
+  clearTimeout(notifTimer); notifTimer = null; notifAt = at;
   if (!('Notification' in window) || Notification.permission !== 'granted') return;
-  const ms = remindAt(t) - Date.now();
+  const ms = at - Date.now();
   if (ms <= 0 || ms > 2 ** 31 - 1) return;
   notifTimer = setTimeout(() => {
+    notifTimer = null;
     if (!LS.get('trip')) return;
     const body = `חזרתם מ${t.dest}? לסמן "חזרנו לגן" ולשלוח הודעה`;
     const plain = () => { try { new Notification('תזכורת: לעדכן חזרה מהטיול', { body }); } catch { /* not allowed here */ } };
