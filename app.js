@@ -538,7 +538,15 @@ function doneScreen() {
 
 window.addEventListener('hashchange', () => { cfg = readConfig(); if (linkNote()) toast(linkNote()); render(); });
 // another tab, or coming back from WhatsApp / the background: show what is really saved now
-const resync = () => { if (screen === 'setup' && !wantsSetup() && cfg) return; const was = teachers().join('\n'), c = readConfig(false); if (c) cfg = c; if (route() !== screen || (screen === 'pick' && teachers().join('\n') !== was)) render(); };
+const resync = () => {
+  if (screen === 'setup' && !wantsSetup() && cfg) return;
+  const was = teachers().join('\n'), c = readConfig(false); if (c) cfg = c;
+  if (route() !== screen || (screen === 'pick' && teachers().join('\n') !== was)) return render();
+  // screens without roster-dependent markup stay as they are; refresh only what is derived from the settings
+  if (screen !== 'setup') keepLink();
+  iosManifest();
+  const t = getTrip(); if (t) scheduleNotif(t);
+};
 window.addEventListener('storage', e => { if (!e.key || ['trip', 'me', 'cfg', 'showDone', 'extraTeachers'].includes(e.key)) resync(); });
 window.addEventListener('pageshow', e => { if (e.persisted) resync(); });
 document.addEventListener('visibilitychange', () => { if (!document.hidden) resync(); });
