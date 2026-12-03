@@ -13,6 +13,7 @@ const I = {
   gear: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 00.3 1.8l.1.1a2 2 0 11-2.8 2.8l-.1-.1a1.7 1.7 0 00-1.8-.3 1.7 1.7 0 00-1 1.5V21a2 2 0 01-4 0v-.1a1.7 1.7 0 00-1.1-1.5 1.7 1.7 0 00-1.8.3l-.1.1a2 2 0 11-2.8-2.8l.1-.1a1.7 1.7 0 00.3-1.8 1.7 1.7 0 00-1.5-1H3a2 2 0 010-4h.1a1.7 1.7 0 001.5-1.1 1.7 1.7 0 00-.3-1.8l-.1-.1a2 2 0 112.8-2.8l.1.1a1.7 1.7 0 001.8.3H9a1.7 1.7 0 001-1.5V3a2 2 0 014 0v.1a1.7 1.7 0 001 1.5 1.7 1.7 0 001.8-.3l.1-.1a2 2 0 112.8 2.8l-.1.1a1.7 1.7 0 00-.3 1.8V9a1.7 1.7 0 001.5 1H21a2 2 0 010 4h-.1a1.7 1.7 0 00-1.5 1z"/></svg>',
   plus: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>',
   wa: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 2a10 10 0 00-8.6 15.1L2 22l5-1.3A10 10 0 1012 2zm0 18.2a8.2 8.2 0 01-4.2-1.2l-.3-.2-3 .8.8-2.9-.2-.3A8.2 8.2 0 1112 20.2zm4.5-6.1c-.2-.1-1.5-.7-1.7-.8s-.4-.1-.6.1-.6.8-.8 1-.3.2-.5.1a6.7 6.7 0 01-3.3-2.9c-.3-.4.2-.4.7-1.3.1-.2 0-.3 0-.4l-.8-1.8c-.2-.5-.4-.4-.6-.4h-.5a1 1 0 00-.7.3 3 3 0 00-.9 2.2 5.2 5.2 0 001.1 2.7 11.8 11.8 0 004.5 4c1.7.7 2.3.8 3.2.6a2.7 2.7 0 001.8-1.3 2.2 2.2 0 00.2-1.3c-.1-.1-.3-.2-.5-.3z"/></svg>',
+  lock: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4.5" y="10.5" width="15" height="10.5" rx="2.5"/><path d="M8 10.5V7.5a4 4 0 018 0v3"/></svg>',
   copy: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15V5a2 2 0 012-2h10"/></svg>',
   swap: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 16l-4-4 4-4M3 12h14M17 8l4 4-4 4"/></svg>',
   bell: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 8a6 6 0 1112 0c0 7 3 9 3 9H3s3-2 3-9M10.3 21a1.9 1.9 0 003.4 0"/></svg>',
@@ -43,8 +44,16 @@ function cleanConfig(c) {
   const teachers = [...new Set((Array.isArray(c.teachers) ? c.teachers : []).map(cleanName).filter(Boolean))];
   if (!gan && !teachers.length) return null;
   const remind = Math.round(+c.remind);
-  return { gan, phone: typeof c.phone === 'string' || typeof c.phone === 'number' ? String(c.phone).trim() : '', remind: remind >= 5 && remind <= 1440 ? remind : 120, teachers, u: +c.u || 0 };
+  return { gan, phone: typeof c.phone === 'string' || typeof c.phone === 'number' ? String(c.phone).trim() : '', remind: remind >= 5 && remind <= 1440 ? remind : 120, teachers, u: +c.u || 0, p: typeof c.p === 'string' && /^[0-9a-f]{64}$/.test(c.p) ? c.p : '' };
 }
+
+// ---------- manager code: only its hash is kept (in the app for the default code, in the link once she changes it) ----------
+const DEFAULT_PIN = '5110ee6cfd462304d1fc06b60f4080f23e5831ef28de5218d0ab292a36838655';
+async function pinHash(code) {
+  const b = await crypto.subtle.digest('SHA-256', new TextEncoder().encode('gan-trips:' + code));
+  return [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join('');
+}
+const session = { get: () => { try { return sessionStorage.getItem('adm') === '1'; } catch { return !!session.m; } }, set() { session.m = 1; try { sessionStorage.setItem('adm', '1'); } catch { /* blocked */ } } };
 const hashParts = () => location.hash.replace(/^#/, '').split(/[&#]/);
 const hashCfg = () => (hashParts().find(x => x.startsWith('c=')) || '').slice(2);
 const wantsSetup = () => hashParts().includes('setup');
@@ -222,15 +231,39 @@ function render(force) {
 }
 
 const REMIND = [[60, 'שעה'], [90, 'שעה וחצי'], [120, 'שעתיים'], [180, '3 שעות'], [240, '4 שעות']];
+function lockScreen(pasteCard) {
+  app.innerHTML = `
+    ${hero({ kind: 'setup', sub: 'הגדרות המעון', body: `<h1>כניסת מנהלת</h1><p>ההגדרות פתוחות רק למי שיש לה את קוד המנהלת.</p>` })}
+    <div class="body">
+      ${!cfg || badLink ? pasteCard : ''}
+      <section class="card">
+        ${head(I.lock, 'קוד מנהלת', 'מקלידים את הקוד ולוחצים כניסה', 'v')}
+        ${inp(I.lock, '<input id="pin" type="password" inputmode="numeric" autocomplete="off" maxlength="12" dir="ltr" placeholder="••••••">')}
+      </section>
+      <button class="btn" id="unlock">${I.lock}כניסה להגדרות</button>
+      ${cfg ? `<div class="foot"><button class="link" id="back">חזרה לאפליקציה</button></div>` : ''}
+    </div>`;
+  const go = async () => {
+    const v = $('#pin').value.trim();
+    if (!v) return toast('מה הקוד?');
+    let h = ''; try { h = await pinHash(v); } catch { return toast('הדפדפן הזה לא תומך בבדיקת הקוד'); }
+    if (h !== (cfg?.p || DEFAULT_PIN)) { $('#pin').value = ''; return toast('הקוד לא נכון'); }
+    session.set(); render('setup');
+  };
+  $('#unlock').onclick = go;
+  $('#pin').onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); go(); } };
+  if (cfg) $('#back').onclick = () => { history.replaceState(null, '', location.pathname + '#c=' + b64e(cfg)); render(); };
+}
 function setupScreen() {
-  const c = cfg || { gan: '', phone: '', teachers: [], remind: 120 };
+  const c = cfg || { gan: '', phone: '', teachers: [], remind: 120, p: '' };
   let list = [...c.teachers], remind = c.remind || 120;
   const pasteCard = `<section class="card">
         ${head(I.link, badLink ? 'הקישור שנפתח לא שלם' : 'גננת? יש לך קישור מהמנהלת', badLink ? 'כנראה חסר בו חלק. אפשר להדביק כאן את הקישור המלא, או לבקש מהמנהלת לשלוח שוב' : 'פותחים אותו, או מדביקים אותו כאן', 'g')}
         <div class="addrow">${inp(I.link, '<input id="paste" dir="ltr" inputmode="url" autocomplete="off" placeholder="https://...">')}<button type="button" class="sq" id="pasteOk" aria-label="פתיחה">${I.check}</button></div>
       </section>`;
+  if (!session.get()) return lockScreen(pasteCard);
   app.innerHTML = `
-    ${hero({ kind: 'setup', sub: 'הגדרות המעון', body: `<h1>${cfg ? 'עריכת הגדרות' : 'ברוכים הבאים'}</h1><p>ממלאים פעם אחת ושולחים לגננות קישור. בלי הרשמה ובלי סיסמאות.</p>` })}
+    ${hero({ kind: 'setup', sub: 'הגדרות המעון', body: `<h1>${cfg ? 'עריכת הגדרות' : 'ברוכים הבאים'}</h1><p>ממלאים פעם אחת ושולחים לגננות קישור. בלי הרשמה.</p>` })}
     <div class="body">
       ${!cfg || badLink ? pasteCard : ''}
       <section class="card">
@@ -243,7 +276,7 @@ function setupScreen() {
         <div class="addrow">${inp(I.plus, `<input id="teachers" placeholder="שם של גננת">`)}<button type="button" class="sq" id="tAdd" aria-label="הוספה">${I.plus}</button></div>
       </section>
       <section class="card">
-        ${head(I.wa, 'למי נשלחת ההודעה', 'אם משאירים ריק, הגננת בוחרת בכל פעם למי לשלוח', 'g')}
+        ${head(I.wa, 'מספר קב"ט המועצה', 'לכאן יגיעו הודעות היציאה והחזרה. אם משאירים ריק, הגננת בוחרת למי לשלוח', 'g')}
         ${inp(I.wa, `<input id="phone" inputmode="tel" dir="ltr" value="${esc(c.phone)}" placeholder="050-1234567">`)}
       </section>
       <section class="card">
@@ -251,6 +284,10 @@ function setupScreen() {
         <div class="seg" id="seg">${REMIND.map(([m, t]) => `<button type="button" data-r="${m}">${t}</button>`).join('')}</div>
         <input id="remind" type="hidden" value="${remind}">
         <div class="hint">אם הגננת רושמת שעת חזרה משוערת, התזכורת תגיע בשעה הזו.</div>
+      </section>
+      <section class="card">
+        ${head(I.lock, 'קוד מנהלת', 'לא חובה: קוד חדש במקום הנוכחי, 4 עד 12 ספרות', 'v')}
+        ${inp(I.lock, '<input id="newPin" type="password" inputmode="numeric" autocomplete="new-password" maxlength="12" dir="ltr" placeholder="קוד חדש">')}
       </section>
       <button class="btn" id="save">${I.link}יצירת קישור לגננות</button>
       <div id="out"></div>
@@ -288,12 +325,15 @@ function setupScreen() {
     $('#pasteOk').onclick = go;
     $('#paste').onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); go(); } };
   }
-  $('#save').onclick = () => {
+  $('#save').onclick = async () => {
     addNames();
-    const nc = { gan: $('#gan').value.trim(), phone: $('#phone').value.trim(), remind, teachers: [...list], u: Date.now() };
+    const np = $('#newPin').value.trim();
+    if (np && !/^\d{4,12}$/.test(np)) return toast('הקוד צריך להיות 4 עד 12 ספרות');
+    const nc = { gan: $('#gan').value.trim(), phone: $('#phone').value.trim(), remind, teachers: [...list], u: Date.now(), p: c.p || '' };
     if (!nc.gan) return toast('חסר שם המעון');
     if (!nc.teachers.length) return toast('צריך לפחות גננת אחת');
     if (nc.phone && !phoneOk(normPhone(nc.phone))) return toast('מספר הטלפון לא תקין');
+    if (np) { try { nc.p = await pinHash(np); } catch { return toast('הדפדפן הזה לא תומך בשינוי הקוד'); } $('#newPin').value = ''; toast('הקוד החדש נשמר'); }
     cfg = nc; badLink = false; LS.set('cfg', nc);
     const link = linkFor(nc);
     $('#out').innerHTML = `
