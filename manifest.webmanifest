@@ -1,0 +1,11 @@
+{
+  "name": "יוצאים לטיול",
+  "short_name": "טיול",
+  "lang": "he",
+  "dir": "rtl",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#f0fff4",
+  "theme_color": "#2f855a",
+  "icons": [{ "src": "icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }]
+}
