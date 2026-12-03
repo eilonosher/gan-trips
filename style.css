@@ -122,6 +122,9 @@ input[type=time]::-webkit-calendar-picker-indicator{display:none}
 .names{display:grid;grid-template-columns:1fr 1fr;gap:12px}
 .name{background:#fff;border:1px solid rgba(28,27,58,.04);border-radius:24px;padding:22px 10px 18px;box-shadow:var(--shadow);cursor:pointer;color:var(--ink);display:flex;flex-direction:column;align-items:center;gap:14px;animation:in .45s var(--ease) both;transition:transform .15s var(--ease)}
 .name b{font-size:18px;font-weight:700}
+.name{position:relative}
+.name .del{position:absolute;top:10px;left:10px;width:30px;height:30px;border-radius:50%;background:#f1f0fb;color:#6b6a8a;display:grid;place-items:center}
+.name .del svg{width:16px;height:16px}
 .name:active{transform:scale(.96)}
 .name.add{background:rgba(255,255,255,.6);border:2px dashed #cfcaf8;box-shadow:none;color:var(--v)}
 .name.add .av{background:#efedff;color:var(--v);box-shadow:none;font-size:24px}

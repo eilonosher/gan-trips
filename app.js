@@ -258,7 +258,7 @@ function lockScreen(pasteCard) {
 function setupScreen() {
   const c = cfg || { gan: '', phone: '', teachers: [], remind: 120, p: '', ch: '' };
   let ch = c.ch || '';
-  let list = [...c.teachers], remind = c.remind || 120;
+  let list = [...new Set([...c.teachers, ...extras()])], remind = c.remind || 120;
   const pasteCard = `<section class="card">
         ${head(I.link, badLink ? 'הקישור שנפתח לא שלם' : 'גננת? יש לך קישור מהמנהלת', badLink ? 'כנראה חסר בו חלק. אפשר להדביק כאן את הקישור המלא, או לבקש מהמנהלת לשלוח שוב' : 'פותחים אותו, או מדביקים אותו כאן', 'g')}
         <div class="addrow">${inp(I.link, '<input id="paste" dir="ltr" inputmode="url" autocomplete="off" placeholder="https://...">')}<button type="button" class="sq" id="pasteOk" aria-label="פתיחה">${I.check}</button></div>
@@ -340,7 +340,7 @@ function setupScreen() {
     if (!nc.teachers.length) return toast('צריך לפחות גננת אחת');
     if (nc.phone && !phoneOk(normPhone(nc.phone))) return toast('מספר הטלפון לא תקין');
     if (np) { try { nc.p = await pinHash(np); } catch { return toast('הדפדפן הזה לא תומך בשינוי הקוד'); } $('#newPin').value = ''; toast('הקוד החדש נשמר'); }
-    cfg = nc; badLink = false; LS.set('cfg', nc);
+    cfg = nc; badLink = false; LS.set('cfg', nc); LS.set('extraTeachers', []);
     const link = linkFor(nc);
     $('#out').innerHTML = `
       <section class="card ready">
@@ -363,11 +363,18 @@ function pickScreen() {
     ${hero({ kind: 'pick', body: `<h1>מי את?</h1><p>בוחרים פעם אחת, והאפליקציה זוכרת</p>` })}
     <div class="body">
       <div class="names">
-        ${teachers().map((t, i) => `<button class="name" data-i="${i}" style="--c:${color(t)};animation-delay:${60 + i * 50}ms">${avatar(t, 'lg')}<b>${esc(t)}</b></button>`).join('')}
+        ${teachers().map((t, i) => `<button class="name" data-i="${i}" style="--c:${color(t)};animation-delay:${60 + i * 50}ms">${avatar(t, 'lg')}<b>${esc(t)}</b>${extras().includes(t) && !(cfg?.teachers || []).includes(t) ? `<span class="del" data-del="${i}" role="button" aria-label="מחיקה">${I.x}</span>` : ''}</button>`).join('')}
         <button class="name add" id="add" style="animation-delay:${60 + teachers().length * 50}ms"><span class="av lg">${I.plus}</span><b>אני חדשה</b></button>
       </div>
       <div class="foot"><button class="link" id="admin">${I.gear}ניהול (למנהלת)</button></div>
     </div>`;
+  app.querySelectorAll('[data-del]').forEach(x => x.onclick = e => {
+    e.stopPropagation();
+    const n = teachers()[+x.dataset.del];
+    if (!confirm(`למחוק את ${n} מהרשימה?`)) return;
+    LS.set('extraTeachers', extras().filter(t => t !== n));
+    render();
+  });
   app.querySelectorAll('[data-i]').forEach(b => b.onclick = () => { setMe(teachers()[+b.dataset.i]); render(); });
   $('#add').onclick = () => {
     const sheet = document.createElement('div');
