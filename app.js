@@ -44,7 +44,7 @@ function cleanConfig(c) {
   const teachers = [...new Set((Array.isArray(c.teachers) ? c.teachers : []).map(cleanName).filter(Boolean))];
   if (!gan && !teachers.length) return null;
   const remind = Math.round(+c.remind);
-  return { gan, phone: typeof c.phone === 'string' || typeof c.phone === 'number' ? String(c.phone).trim() : '', remind: remind >= 5 && remind <= 1440 ? remind : 120, teachers, u: +c.u || 0, p: typeof c.p === 'string' && /^[0-9a-f]{64}$/.test(c.p) ? c.p : '' };
+  return { gan, phone: typeof c.phone === 'string' || typeof c.phone === 'number' ? String(c.phone).trim() : '', remind: remind >= 5 && remind <= 1440 ? remind : 120, teachers, ch: c.ch === 'sms' ? 'sms' : '', u: +c.u || 0, p: typeof c.p === 'string' && /^[0-9a-f]{64}$/.test(c.p) ? c.p : '' };
 }
 
 // ---------- manager code: only its hash is kept (in the app for the default code, in the link once she changes it) ----------
@@ -101,6 +101,7 @@ const clock = ms => { const s = Math.max(0, Math.floor(ms / 1000)); return [Math
 function toast(t) { const el = $('#toast'); el.textContent = t; el.hidden = false; clearTimeout(toast.t); toast.t = setTimeout(() => el.hidden = true, 2600); }
 function sendWhatsApp(text) {
   const phone = normPhone(cfg?.phone);
+  if (cfg?.ch === 'sms') { location.href = 'sms:' + (phoneOk(phone) ? '+' + phone : '') + '?&body=' + encodeURIComponent(text.replace(/\*/g, '')); return; }
   location.href = (phoneOk(phone) ? `https://wa.me/${phone}` : 'https://wa.me/') + '?text=' + encodeURIComponent(text);
 }
 function copyText(text, okMsg) {
@@ -255,7 +256,8 @@ function lockScreen(pasteCard) {
   if (cfg) $('#back').onclick = () => { history.replaceState(null, '', location.pathname + '#c=' + b64e(cfg)); render(); };
 }
 function setupScreen() {
-  const c = cfg || { gan: '', phone: '', teachers: [], remind: 120, p: '' };
+  const c = cfg || { gan: '', phone: '', teachers: [], remind: 120, p: '', ch: '' };
+  let ch = c.ch || '';
   let list = [...c.teachers], remind = c.remind || 120;
   const pasteCard = `<section class="card">
         ${head(I.link, badLink ? 'הקישור שנפתח לא שלם' : 'גננת? יש לך קישור מהמנהלת', badLink ? 'כנראה חסר בו חלק. אפשר להדביק כאן את הקישור המלא, או לבקש מהמנהלת לשלוח שוב' : 'פותחים אותו, או מדביקים אותו כאן', 'g')}
@@ -277,6 +279,7 @@ function setupScreen() {
       </section>
       <section class="card">
         ${head(I.wa, 'מספר קב"ט המועצה', 'לכאן יגיעו הודעות היציאה והחזרה. אם משאירים ריק, הגננת בוחרת למי לשלוח', 'g')}
+        <div class="seg" id="chSeg" style="margin-bottom:12px"><button type="button" data-ch="">וואטסאפ</button><button type="button" data-ch="sms">הודעה רגילה (SMS)</button></div>
         ${inp(I.wa, `<input id="phone" inputmode="tel" dir="ltr" value="${esc(c.phone)}" placeholder="050-1234567">`)}
       </section>
       <section class="card">
@@ -312,6 +315,9 @@ function setupScreen() {
     const t = e.clipboardData?.getData('text');
     if (t && /[\r\n,;]/.test(t)) { e.preventDefault(); addNames($('#teachers').value + ',' + t); } else setTimeout(addNames);
   };
+  const drawCh = () => app.querySelectorAll('[data-ch]').forEach(b => b.classList.toggle('on', b.dataset.ch === ch));
+  app.querySelectorAll('[data-ch]').forEach(b => b.onclick = () => { ch = b.dataset.ch; drawCh(); });
+  drawCh();
   app.querySelectorAll('[data-r]').forEach(b => b.onclick = () => { remind = +b.dataset.r; $('#remind').value = remind; drawSeg(); });
   if (cfg) $('#back').onclick = () => { history.replaceState(null, '', location.pathname + '#c=' + b64e(cfg)); render(); };
   if ($('#paste')) {
@@ -329,7 +335,7 @@ function setupScreen() {
     addNames();
     const np = $('#newPin').value.trim();
     if (np && !/^\d{4,12}$/.test(np)) return toast('הקוד צריך להיות 4 עד 12 ספרות');
-    const nc = { gan: $('#gan').value.trim(), phone: $('#phone').value.trim(), remind, teachers: [...list], u: Date.now(), p: c.p || '' };
+    const nc = { gan: $('#gan').value.trim(), phone: $('#phone').value.trim(), remind, teachers: [...list], ch, u: Date.now(), p: c.p || '' };
     if (!nc.gan) return toast('חסר שם המעון');
     if (!nc.teachers.length) return toast('צריך לפחות גננת אחת');
     if (nc.phone && !phoneOk(normPhone(nc.phone))) return toast('מספר הטלפון לא תקין');
@@ -518,7 +524,7 @@ function doneScreen() {
       ${miss ? '' : `<div class="confetti">${conf}</div>`}
       <div class="big-ic">${miss ? I.alert : I.check}</div>
       <h1>${miss ? 'חזרתם – שימו לב' : 'חזרתם בשלום'}</h1>
-      <p>${miss ? `יצאו ${d.kids} ילדים וחזרו ${d.back}` : 'הודעת החזרה נפתחה בוואטסאפ'}</p>` })}
+      <p>${miss ? `יצאו ${d.kids} ילדים וחזרו ${d.back}` : (cfg?.ch === 'sms' ? 'הודעת החזרה נפתחה בהודעות' : 'הודעת החזרה נפתחה בוואטסאפ')}</p>` })}
     <div class="body">
       <section class="card sum">
         <div><span>יעד</span><b>${esc(d.dest || '')}</b></div>
