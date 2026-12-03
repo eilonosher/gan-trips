@@ -302,7 +302,7 @@ function setupScreen() {
     app.querySelectorAll('[data-rm]').forEach(b => b.onclick = () => { const n = list.splice(+b.dataset.rm, 1)[0]; drawChips(); if (saveList()) toast(`${n} נמחקה מהרשימה`); });
   };
   const saveList = () => {
-    if (!cfg || !list.length) return false;
+    if (!cfg) return false;
     cfg = { ...cfg, teachers: [...list], u: Date.now() };
     LS.set('cfg', cfg); LS.set('extraTeachers', []);
     return true;
@@ -343,7 +343,6 @@ function setupScreen() {
     if (np && !/^\d{4,12}$/.test(np)) return toast('הקוד צריך להיות 4 עד 12 ספרות');
     const nc = { gan: $('#gan').value.trim(), phone: $('#phone').value.trim(), remind, teachers: [...list], ch, u: Date.now(), p: c.p || '' };
     if (!nc.gan) return toast('חסר שם המעון');
-    if (!nc.teachers.length) return toast('צריך לפחות גננת אחת');
     if (nc.phone && !phoneOk(normPhone(nc.phone))) return toast('מספר הטלפון לא תקין');
     if (np) { try { nc.p = await pinHash(np); } catch { return toast('הדפדפן הזה לא תומך בשינוי הקוד'); } $('#newPin').value = ''; toast('הקוד החדש נשמר'); }
     cfg = nc; badLink = false; LS.set('cfg', nc); LS.set('extraTeachers', []);
