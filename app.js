@@ -3,65 +3,100 @@ const $ = s => document.querySelector(s);
 const app = $('#app');
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
-// ---------- config (lives in the link, no server) ----------
+const I = {
+  bus: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="3" width="16" height="15" rx="3"/><path d="M4 11h16M8 18v3M16 18v3"/><circle cx="8" cy="14.5" r=".6" fill="currentColor"/><circle cx="16" cy="14.5" r=".6" fill="currentColor"/></svg>',
+  check: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>',
+  pin: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21s7-6.2 7-12a7 7 0 10-14 0c0 5.8 7 12 7 12z"/><circle cx="12" cy="9" r="2.5"/></svg>',
+  kid: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="6" r="3"/><path d="M8 21v-5l-2-3 3-3h6l3 3-2 3v5"/></svg>',
+  users: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0113 0M16 4.5a3.5 3.5 0 010 7M18 14a5.5 5.5 0 013.5 6"/></svg>',
+  clock: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>',
+  gear: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 00.3 1.8l.1.1a2 2 0 11-2.8 2.8l-.1-.1a1.7 1.7 0 00-1.8-.3 1.7 1.7 0 00-1 1.5V21a2 2 0 01-4 0v-.1a1.7 1.7 0 00-1.1-1.5 1.7 1.7 0 00-1.8.3l-.1.1a2 2 0 11-2.8-2.8l.1-.1a1.7 1.7 0 00.3-1.8 1.7 1.7 0 00-1.5-1H3a2 2 0 010-4h.1a1.7 1.7 0 001.5-1.1 1.7 1.7 0 00-.3-1.8l-.1-.1a2 2 0 112.8-2.8l.1.1a1.7 1.7 0 001.8.3H9a1.7 1.7 0 001-1.5V3a2 2 0 014 0v.1a1.7 1.7 0 001 1.5 1.7 1.7 0 001.8-.3l.1-.1a2 2 0 112.8 2.8l-.1.1a1.7 1.7 0 00-.3 1.8V9a1.7 1.7 0 001.5 1H21a2 2 0 010 4h-.1a1.7 1.7 0 00-1.5 1z"/></svg>',
+  plus: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>',
+  wa: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 2a10 10 0 00-8.6 15.1L2 22l5-1.3A10 10 0 1012 2zm0 18.2a8.2 8.2 0 01-4.2-1.2l-.3-.2-3 .8.8-2.9-.2-.3A8.2 8.2 0 1112 20.2zm4.5-6.1c-.2-.1-1.5-.7-1.7-.8s-.4-.1-.6.1-.6.8-.8 1-.3.2-.5.1a6.7 6.7 0 01-3.3-2.9c-.3-.4.2-.4.7-1.3.1-.2 0-.3 0-.4l-.8-1.8c-.2-.5-.4-.4-.6-.4h-.5a1 1 0 00-.7.3 3 3 0 00-.9 2.2 5.2 5.2 0 001.1 2.7 11.8 11.8 0 004.5 4c1.7.7 2.3.8 3.2.6a2.7 2.7 0 001.8-1.3 2.2 2.2 0 00.2-1.3c-.1-.1-.3-.2-.5-.3z"/></svg>',
+  copy: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15V5a2 2 0 012-2h10"/></svg>',
+  swap: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 16l-4-4 4-4M3 12h14M17 8l4 4-4 4"/></svg>',
+  alert: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l10 18H2z"/><path d="M12 10v4M12 17.5v.5"/></svg>',
+};
+const COLORS = ['#6366f1', '#ec4899', '#f59e0b', '#10b981', '#06b6d4', '#8b5cf6', '#ef4444', '#14b8a6'];
+const color = s => COLORS[[...s].reduce((a, c) => a + c.charCodeAt(0), 0) % COLORS.length];
+
+// ---------- config lives in the link (no server) ----------
 const b64e = o => btoa(unescape(encodeURIComponent(JSON.stringify(o)))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 const b64d = s => JSON.parse(decodeURIComponent(escape(atob(s.replace(/-/g, '+').replace(/_/g, '/')))));
-
 function readConfig() {
   const m = location.hash.match(/c=([^&]+)/);
-  if (m) {
-    try { const c = b64d(m[1]); localStorage.setItem('cfg', JSON.stringify(c)); return c; } catch { /* bad link */ }
-  }
+  if (m) { try { const c = b64d(m[1]); localStorage.setItem('cfg', JSON.stringify(c)); return c; } catch { /* bad link */ } }
   try { return JSON.parse(localStorage.getItem('cfg')); } catch { return null; }
 }
 let cfg = readConfig();
-
+const linkFor = c => location.origin + location.pathname + '#c=' + b64e(c);
 function normPhone(p) {
   let d = String(p || '').replace(/\D/g, '');
   if (d.startsWith('00')) d = d.slice(2);
   if (d.startsWith('0')) d = '972' + d.slice(1);
   return d;
 }
-const linkFor = c => location.origin + location.pathname + '#c=' + b64e(c);
 
 // ---------- local state ----------
+const LS = { get: k => { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } }, set: (k, v) => v == null ? localStorage.removeItem(k) : localStorage.setItem(k, JSON.stringify(v)) };
+const extras = () => LS.get('extraTeachers') || [];
+const teachers = () => [...new Set([...(cfg?.teachers || []), ...extras()])];
 const me = () => localStorage.getItem('me');
-const getTrip = () => { try { return JSON.parse(localStorage.getItem('trip')); } catch { return null; } };
-const setTrip = t => t ? localStorage.setItem('trip', JSON.stringify(t)) : localStorage.removeItem('trip');
-const hhmm = d => new Date(d).toLocaleTimeString('he-IL', { hour: '2-digit', minute: '2-digit' });
-const dur = ms => { const m = Math.round(ms / 60000); return m < 60 ? `${m} דק'` : `${Math.floor(m / 60)} שע' ${m % 60 ? (m % 60) + " דק'" : ''}`.trim(); };
+const hhmm = d => new Date(d).toLocaleTimeString('he-IL', { hour: '2-digit', minute: '2-digit', hour12: false });
+const dur = ms => { const m = Math.max(0, Math.round(ms / 60000)); const h = Math.floor(m / 60); return h ? `${h} שע' ${m % 60} דק'` : `${m} דק'`; };
+const clock = ms => { const s = Math.max(0, Math.floor(ms / 1000)); return [Math.floor(s / 3600), Math.floor(s / 60) % 60, s % 60].map(n => String(n).padStart(2, '0')).join(':'); };
 
-function toast(t) { const el = $('#toast'); el.textContent = t; el.hidden = false; clearTimeout(toast.t); toast.t = setTimeout(() => el.hidden = true, 2500); }
-
+function toast(t) { const el = $('#toast'); el.textContent = t; el.hidden = false; clearTimeout(toast.t); toast.t = setTimeout(() => el.hidden = true, 2600); }
 function sendWhatsApp(text) {
   const phone = normPhone(cfg.phone);
-  const url = (phone ? `https://wa.me/${phone}` : 'https://wa.me/') + '?text=' + encodeURIComponent(text);
-  location.href = url;
+  location.href = (phone ? `https://wa.me/${phone}` : 'https://wa.me/') + '?text=' + encodeURIComponent(text);
+}
+const outMsg = t => `🚌 *יציאה לטיול*\nגן: ${cfg.gan}\nגננת: ${me()}\nיעד: ${t.dest}\nילדים: ${t.kids}\nאנשי צוות: ${t.staff}\nשעת יציאה: ${hhmm(t.start)}` + (t.eta ? `\nחזרה משוערת: ${hhmm(t.eta)}` : '');
+
+const topBar = (sub) => `
+  <header class="top">
+    <div class="logo">${I.bus}</div>
+    <div><div class="t">${esc(cfg?.gan || 'יוצאים לטיול')}</div><div class="s">${esc(sub || 'דיווח יציאה וחזרה מטיול')}</div></div>
+    <div class="sp"></div>
+  </header>`;
+const stepper = (id, val, icon, label) => `
+  <div class="field"><div class="lbl">${icon}${label}</div>
+    <div class="stepper"><button type="button" data-step="${id}" data-d="1">+</button><input id="${id}" type="number" inputmode="numeric" min="0" value="${esc(val)}"><button type="button" data-step="${id}" data-d="-1">−</button></div></div>`;
+function bindSteppers() {
+  app.querySelectorAll('[data-step]').forEach(b => b.onclick = () => { const i = $('#' + b.dataset.step); i.value = Math.max(0, (+i.value || 0) + +b.dataset.d); });
 }
 
 // ---------- screens ----------
-function render() {
-  if (location.hash.includes('setup') || !cfg) return setupScreen();
-  if (!me() || !cfg.teachers.includes(me())) return pickNameScreen();
-  return getTrip() ? onTripScreen() : homeScreen();
+let screen = null;
+function render(force) {
+  clearInterval(render.tick);
+  if (force) screen = force;
+  else if (location.hash.includes('setup') || !cfg) screen = 'setup';
+  else if (!me() || !teachers().includes(me())) screen = 'pick';
+  else if (LS.get('trip')) screen = 'trip';
+  else if (screen !== 'done') screen = 'home';
+  ({ setup: setupScreen, pick: pickScreen, home: homeScreen, trip: tripScreen, done: doneScreen })[screen]();
+  window.scrollTo(0, 0);
 }
 
 function setupScreen() {
   const c = cfg || { gan: '', phone: '', teachers: [] };
   app.innerHTML = `
-    <h1>הגדרה למנהלת</h1>
-    <p class="sub">ממלאים פעם אחת ושולחים לגננות קישור</p>
+    ${topBar('הגדרות המעון')}
+    <div class="hello"><h1>${cfg ? 'עריכת הגדרות' : 'ברוכים הבאים'}</h1><p>ממלאים פעם אחת ושולחים לגננות קישור. לא צריך הרשמה.</p></div>
     <div class="card">
-      <label>שם המעון / הגן</label>
-      <input id="gan" value="${esc(c.gan)}" placeholder="למשל: מעון החצב">
-      <label>שמות הגננות (שם בכל שורה)</label>
-      <textarea id="teachers" placeholder="רותי&#10;מיכל&#10;שרה">${esc(c.teachers.join('\n'))}</textarea>
-      <label>לאן לשלוח את ההודעה בוואטסאפ</label>
-      <input id="phone" inputmode="tel" value="${esc(c.phone)}" placeholder="מספר של המנהלת, למשל 050-1234567">
-      <div class="hint">אם משאירים ריק, הגננת בוחרת בכל פעם למי לשלוח, למשל קבוצת הצוות.</div>
-      <button class="primary" id="save">יצירת קישור לגננות</button>
+      <div class="field"><div class="lbl">${I.bus}שם המעון / הגן</div><input id="gan" value="${esc(c.gan)}" placeholder="למשל: מעון החצב"></div>
+      <div class="field"><div class="lbl">${I.users}שמות הגננות</div>
+        <textarea id="teachers" placeholder="שם בכל שורה&#10;רותי&#10;מיכל">${esc(c.teachers.join('\n'))}</textarea>
+        <div class="hint">גננת חדשה יכולה גם להוסיף את עצמה מתוך האפליקציה.</div></div>
+      <div class="field"><div class="lbl">${I.wa}למי נשלחת ההודעה בוואטסאפ</div>
+        <input id="phone" inputmode="tel" dir="ltr" style="text-align:right" value="${esc(c.phone)}" placeholder="050-1234567">
+        <div class="hint">מספר של המנהלת. אם משאירים ריק, הגננת בוחרת בכל פעם למי לשלוח, למשל קבוצת הצוות.</div></div>
+      <button class="btn" id="save">יצירת קישור לגננות</button>
     </div>
-    <div id="out"></div>`;
+    <div id="out"></div>
+    ${cfg ? `<div class="foot"><button class="link" id="back">חזרה לאפליקציה</button></div>` : ''}`;
+  if (cfg) $('#back').onclick = () => { history.replaceState(null, '', location.pathname + '#c=' + b64e(cfg)); render(); };
   $('#save').onclick = () => {
     const nc = {
       gan: $('#gan').value.trim(),
@@ -71,101 +106,137 @@ function setupScreen() {
     if (!nc.gan) return toast('חסר שם המעון');
     if (!nc.teachers.length) return toast('צריך לפחות גננת אחת');
     if (nc.phone && normPhone(nc.phone).length < 11) return toast('מספר הטלפון לא תקין');
-    cfg = nc; localStorage.setItem('cfg', JSON.stringify(nc));
+    cfg = nc; LS.set('cfg', nc);
     const link = linkFor(nc);
     $('#out').innerHTML = `
       <div class="card">
-        <b>הקישור מוכן</b>
-        <p class="hint">שולחים אותו לגננות (למשל בקבוצת הצוות). כל אחת פותחת ובוחרת את השם שלה.</p>
-        <div class="link" id="lnk">${esc(link)}</div>
-        <div class="row">
-          <button class="primary" id="share">שליחה בוואטסאפ</button>
-          <button class="primary" id="copy">העתקה</button>
-        </div>
-        <button class="ghost" id="open">פתיחת האפליקציה במכשיר הזה</button>
-      </div>`;
-    $('#share').onclick = () => location.href = 'https://wa.me/?text=' + encodeURIComponent(`אפליקציית דיווח טיולים של ${nc.gan}. פותחים, בוחרים את השם שלך, ומוסיפים למסך הבית:\n${link}`);
+        <div class="lbl">${I.check}הקישור מוכן</div>
+        <div class="hint">שולחים אותו לגננות, למשל בקבוצת הצוות. כל אחת פותחת, בוחרת את השם שלה ומוסיפה למסך הבית.</div>
+        <div class="share" id="lnk">${esc(link)}</div>
+        <div class="btns"><button class="btn" id="share">${I.wa}שליחה</button><button class="btn soft" id="copy">${I.copy}העתקה</button></div>
+      </div>
+      <div class="foot"><button class="link" id="open">פתיחת האפליקציה במכשיר הזה</button></div>`;
+    $('#share').onclick = () => location.href = 'https://wa.me/?text=' + encodeURIComponent(`אפליקציית דיווח טיולים של ${nc.gan}.\nפותחים את הקישור, בוחרים את השם שלך ומוסיפים למסך הבית:\n${link}`);
     $('#copy').onclick = () => navigator.clipboard.writeText(link).then(() => toast('הקישור הועתק'), () => toast('לא הצלחתי להעתיק'));
-    $('#open').onclick = () => { location.hash = '#c=' + b64e(nc); render(); };
+    $('#open').onclick = () => { history.replaceState(null, '', location.pathname + '#c=' + b64e(nc)); render(); };
+    $('#out').scrollIntoView({ behavior: 'smooth' });
   };
 }
 
-function pickNameScreen() {
+function pickScreen() {
   app.innerHTML = `
-    <h1>${esc(cfg.gan)}</h1>
-    <p class="sub">מי את?</p>
-    <div class="names">${cfg.teachers.map((t, i) => `<button data-i="${i}">${esc(t)}</button>`).join('')}</div>`;
-  app.querySelectorAll('[data-i]').forEach(b => b.onclick = () => { localStorage.setItem('me', cfg.teachers[+b.dataset.i]); render(); });
+    ${topBar()}
+    <div class="hello"><h1>מי את?</h1><p>בוחרים פעם אחת, והאפליקציה זוכרת</p></div>
+    <div class="names">
+      ${teachers().map((t, i) => `<button class="name" data-i="${i}" style="animation-delay:${i * 40}ms"><span class="av" style="background:${color(t)}">${esc([...t][0])}</span>${esc(t)}</button>`).join('')}
+      <button class="name add" id="add"><span class="av">${I.plus}</span>אני חדשה</button>
+    </div>
+    <div class="foot"><button class="link" id="admin">${I.gear}ניהול (למנהלת)</button></div>`;
+  app.querySelectorAll('[data-i]').forEach(b => b.onclick = () => { localStorage.setItem('me', teachers()[+b.dataset.i]); render(); });
+  $('#add').onclick = () => {
+    const n = (prompt('מה השם שלך?') || '').trim();
+    if (!n) return;
+    if (!teachers().includes(n)) LS.set('extraTeachers', [...extras(), n]);
+    localStorage.setItem('me', n); render();
+  };
+  $('#admin').onclick = () => render('setup');
 }
 
 function homeScreen() {
-  const last = JSON.parse(localStorage.getItem('last') || '{}');
+  const last = LS.get('last') || {};
+  const h = new Date().getHours();
+  const greet = h < 12 ? 'בוקר טוב' : h < 17 ? 'צהריים טובים' : 'ערב טוב';
   app.innerHTML = `
-    <h1>שלום ${esc(me())}</h1>
-    <p class="sub">${esc(cfg.gan)}</p>
+    ${topBar()}
+    <div class="hello"><h1>${greet}, ${esc(me())}</h1><p>יוצאים לטיול? ממלאים פרטים ולוחצים על הכפתור.</p></div>
     <div class="card">
-      <label>לאן יוצאים?</label>
-      <input id="dest" placeholder="למשל: גינה ציבורית" value="${esc(last.dest || '')}">
-      <div class="row">
-        <div><label>מספר ילדים</label><input id="kids" type="number" inputmode="numeric" min="1" value="${esc(last.kids || '')}"></div>
-        <div><label>מספר אנשי צוות</label><input id="staff" type="number" inputmode="numeric" min="1" value="${esc(last.staff || '')}"></div>
+      <div class="field"><div class="lbl">${I.pin}לאן יוצאים?</div><input id="dest" placeholder="למשל: הגינה הציבורית" value="${esc(last.dest || '')}"></div>
+      <div class="grid2">
+        ${stepper('kids', last.kids || '', I.kid, 'ילדים')}
+        ${stepper('staff', last.staff || '', I.users, 'אנשי צוות')}
       </div>
-      <label>שעת חזרה משוערת</label>
-      <input id="eta" type="time">
-      <button class="go" id="go">🚌 יוצאים לטיול</button>
+      <div class="field"><div class="lbl">${I.clock}שעת חזרה משוערת <span class="hint" style="margin:0">(לא חובה)</span></div><input id="eta" type="time"></div>
     </div>
-    <button class="ghost" id="switch">לא ${esc(me())}? החלפת גננת</button>`;
+    <button class="btn big go" id="go">${I.bus}יוצאים לטיול</button>
+    <div class="foot"><button class="link" id="switch">${I.swap}לא ${esc(me())}? החלפת גננת</button></div>`;
+  bindSteppers();
   $('#switch').onclick = () => { localStorage.removeItem('me'); render(); };
   $('#go').onclick = () => {
     const kids = +$('#kids').value, staff = +$('#staff').value, dest = $('#dest').value.trim(), etaV = $('#eta').value;
     if (!dest) return toast('לאן יוצאים?');
-    if (!(kids > 0)) return toast('כמה ילדים?');
+    if (!(kids > 0)) return toast('כמה ילדים יוצאים?');
     if (!(staff > 0)) return toast('כמה אנשי צוות?');
     let eta = null;
-    if (etaV) { const [h, m] = etaV.split(':'); const d = new Date(); d.setHours(+h, +m, 0, 0); if (d < new Date()) d.setDate(d.getDate() + 1); eta = d.getTime(); }
+    if (etaV) { const [hh, mm] = etaV.split(':'); const d = new Date(); d.setHours(+hh, +mm, 0, 0); if (d < new Date()) d.setDate(d.getDate() + 1); eta = d.getTime(); }
     const t = { start: Date.now(), dest, kids, staff, eta };
-    localStorage.setItem('last', JSON.stringify({ dest, kids, staff }));
-    setTrip(t);
-    const msg = `🚌 יציאה לטיול\nגן: ${cfg.gan}\nגננת: ${me()}\nיעד: ${dest}\nילדים: ${kids}\nאנשי צוות: ${staff}\nשעת יציאה: ${hhmm(t.start)}` + (eta ? `\nחזרה משוערת: ${hhmm(eta)}` : '');
+    LS.set('last', { dest, kids, staff });
+    LS.set('trip', t);
     render();
-    sendWhatsApp(msg);
+    sendWhatsApp(outMsg(t));
   };
 }
 
-function onTripScreen() {
-  const t = getTrip();
-  const late = t.eta && Date.now() > t.eta;
+function tripScreen() {
+  const t = LS.get('trip');
   app.innerHTML = `
-    <h1>אתם בטיול</h1>
-    <p class="sub">${esc(cfg.gan)} · ${esc(me())}</p>
-    <div class="card status">
-      יעד: <b>${esc(t.dest)}</b><br>
-      ${t.kids} ילדים · ${t.staff} אנשי צוות<br>
-      יצאתם ב-${hhmm(t.start)}${t.eta ? ` · חזרה משוערת ${hhmm(t.eta)}` : ''}
-      ${late ? `<div class="late">עברה שעת החזרה המשוערת</div>` : ''}
-    </div>
-    <div class="card">
-      <label>כמה ילדים חזרו?</label>
-      <input id="kidsBack" type="number" inputmode="numeric" min="0" value="${t.kids}">
-      <button class="back" id="back">✅ חזרנו לגן</button>
-    </div>
-    <button class="ghost" id="resend">שליחה חוזרת של הודעת היציאה</button>
-    <button class="ghost" id="cancel">ביטול הטיול (בלי לשלוח הודעה)</button>`;
+    ${topBar(me())}
+    <section class="hero" id="hero">
+      <span class="pill"><span class="dot"></span>בטיול עכשיו</span>
+      <h2>${esc(t.dest)}</h2>
+      <div class="timer" id="timer">${clock(Date.now() - t.start)}</div>
+      <div class="meta">יצאתם ב-${hhmm(t.start)}${t.eta ? ` · חזרה משוערת ${hhmm(t.eta)}` : ''}</div>
+      <div class="stats">
+        <div class="stat"><b>${t.kids}</b><span>ילדים</span></div>
+        <div class="stat"><b>${t.staff}</b><span>אנשי צוות</span></div>
+        <div class="stat"><b>${hhmm(t.start)}</b><span>יציאה</span></div>
+      </div>
+      <div id="late"></div>
+    </section>
+    <div class="card">${stepper('kidsBack', t.kids, I.kid, 'כמה ילדים חזרו?')}</div>
+    <button class="btn big ok" id="back">${I.check}חזרנו לגן</button>
+    <div class="foot">
+      <button class="link" id="resend">${I.wa}שליחה חוזרת של הודעת היציאה</button><br>
+      <button class="link" id="cancel">ביטול הטיול בלי לשלוח הודעה</button>
+    </div>`;
+  bindSteppers();
+  const tick = () => {
+    $('#timer').textContent = clock(Date.now() - t.start);
+    const late = t.eta && Date.now() > t.eta;
+    $('#hero').classList.toggle('late', !!late);
+    $('#late').innerHTML = late ? `<div class="warn">${I.alert}עברה שעת החזרה המשוערת</div>` : '';
+  };
+  tick(); render.tick = setInterval(tick, 1000);
   $('#back').onclick = () => {
-    const back = +$('#kidsBack').value;
-    if ($('#kidsBack').value === '' || back < 0) return toast('כמה ילדים חזרו?');
+    const v = $('#kidsBack').value, back = +v;
+    if (v === '' || back < 0) return toast('כמה ילדים חזרו?');
     const now = Date.now();
-    const warn = back !== t.kids ? `\n⚠️ יצאו ${t.kids} ילדים וחזרו ${back}` : '';
-    const msg = `✅ חזרנו מהטיול\nגן: ${cfg.gan}\nגננת: ${me()}\nיעד: ${t.dest}\nילדים שחזרו: ${back} מתוך ${t.kids}\nשעת חזרה: ${hhmm(now)} (משך: ${dur(now - t.start)})` + warn;
-    setTrip(null);
-    render();
+    const warn = back !== t.kids ? `\n⚠️ *שימו לב: יצאו ${t.kids} ילדים וחזרו ${back}*` : '';
+    const msg = `✅ *חזרנו מהטיול*\nגן: ${cfg.gan}\nגננת: ${me()}\nיעד: ${t.dest}\nילדים שחזרו: ${back} מתוך ${t.kids}\nשעת חזרה: ${hhmm(now)} (משך הטיול: ${dur(now - t.start)})` + warn;
+    LS.set('trip', null);
+    LS.set('lastDone', { dest: t.dest, back, kids: t.kids, at: now, took: now - t.start, msg });
+    render('done');
     sendWhatsApp(msg);
   };
-  $('#resend').onclick = () => sendWhatsApp(`🚌 יציאה לטיול\nגן: ${cfg.gan}\nגננת: ${me()}\nיעד: ${t.dest}\nילדים: ${t.kids}\nאנשי צוות: ${t.staff}\nשעת יציאה: ${hhmm(t.start)}` + (t.eta ? `\nחזרה משוערת: ${hhmm(t.eta)}` : ''));
-  $('#cancel').onclick = () => { if (confirm('לבטל את הטיול בלי לשלוח הודעה?')) { setTrip(null); render(); } };
+  $('#resend').onclick = () => sendWhatsApp(outMsg(t));
+  $('#cancel').onclick = () => { if (confirm('לבטל את הטיול בלי לשלוח הודעה?')) { LS.set('trip', null); render('home'); } };
+}
+
+function doneScreen() {
+  const d = LS.get('lastDone') || {};
+  app.innerHTML = `
+    ${topBar(me())}
+    <div class="card done" style="margin-top:18px">
+      <div class="ic">${I.check}</div>
+      <h1 style="margin:0 0 6px;font-size:26px">חזרתם בשלום</h1>
+      <p class="hint" style="font-size:16px">${esc(d.dest || '')} · ${d.back ?? ''} ילדים · ${d.took ? dur(d.took) : ''}</p>
+      <p class="hint">הודעת החזרה נפתחה בוואטסאפ. אם לא נשלחה, אפשר לשלוח שוב.</p>
+    </div>
+    <button class="btn big go" id="new">${I.bus}טיול חדש</button>
+    <div class="foot"><button class="link" id="resend">${I.wa}שליחה חוזרת של הודעת החזרה</button></div>`;
+  $('#new').onclick = () => render('home');
+  $('#resend').onclick = () => d.msg && sendWhatsApp(d.msg);
 }
 
 window.addEventListener('hashchange', () => { cfg = readConfig(); render(); });
-setInterval(() => { if (getTrip() && cfg && me()) { const t = getTrip(); if (t.eta && Date.now() > t.eta && !$('.late')) render(); } }, 30000);
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
 render();
