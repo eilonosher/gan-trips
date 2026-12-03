@@ -28,10 +28,11 @@ const b64e = o => btoa(unescape(encodeURIComponent(JSON.stringify(o)))).replace(
 const b64d = s => JSON.parse(decodeURIComponent(escape(atob(s.replace(/-/g, '+').replace(/_/g, '/')))));
 
 // ---------- local state (falls back to memory when storage is blocked or full) ----------
+// mem only holds values whose write failed, so another tab's changes in storage are never shadowed
 const mem = {};
 const store = {
-  get(k) { try { const v = localStorage.getItem(k); if (v != null) return v; } catch { /* blocked */ } return k in mem ? mem[k] : null; },
-  set(k, v) { mem[k] = v; try { localStorage.setItem(k, v); } catch { /* blocked or full */ } },
+  get(k) { if (k in mem) return mem[k]; try { return localStorage.getItem(k); } catch { return null; } },
+  set(k, v) { try { localStorage.setItem(k, v); delete mem[k]; } catch { mem[k] = v; } },
   del(k) { delete mem[k]; try { localStorage.removeItem(k); } catch { /* blocked */ } },
 };
 const LS = { get: k => { try { return JSON.parse(store.get(k)); } catch { return null; } }, set: (k, v) => v == null ? store.del(k) : store.set(k, JSON.stringify(v)) };
@@ -58,9 +59,9 @@ const hashParts = () => location.hash.replace(/^#/, '').split(/[&#]/);
 const hashCfg = () => (hashParts().find(x => x.startsWith('c=')) || '').slice(2);
 const wantsSetup = () => hashParts().includes('setup');
 let badLink = false;
-function readConfig() {
+function readConfig(fromHash = true) {
   const cached = cleanConfig(LS.get('cfg'));
-  const raw = hashCfg();
+  const raw = fromHash ? hashCfg() : '';
   badLink = false;
   if (raw) {
     let c = null;
@@ -71,6 +72,7 @@ function readConfig() {
   }
   return cached;
 }
+const linkNote = () => badLink && cfg ? 'הקישור לא שלם. נשארות ההגדרות הקודמות' : '';
 let cfg = readConfig();
 const linkFor = c => location.origin + location.pathname + '#c=' + b64e(c);
 function normPhone(p) {
@@ -130,13 +132,16 @@ function icsFile(t) {
   a.download = 'tizkoret-tiyul.ics';
   document.body.appendChild(a); a.click(); a.remove();
 }
-let notifTimer;
+let notifTimer, notifAt;
 function scheduleNotif(t) {
-  clearTimeout(notifTimer);
+  const at = remindAt(t), key = t.start + ':' + at + ':' + t.dest;
+  if (notifTimer && key === notifAt) return;
+  clearTimeout(notifTimer); notifTimer = null; notifAt = key;
   if (!('Notification' in window) || Notification.permission !== 'granted') return;
-  const ms = remindAt(t) - Date.now();
+  const ms = at - Date.now();
   if (ms <= 0 || ms > 2 ** 31 - 1) return;
   notifTimer = setTimeout(() => {
+    notifTimer = null;
     if (!LS.get('trip')) return;
     const body = `חזרתם מ${t.dest}? לסמן "חזרנו לגן" ולשלוח הודעה`;
     const plain = () => { try { new Notification('תזכורת: לעדכן חזרה מהטיול', { body }); } catch { /* not allowed here */ } };
@@ -200,9 +205,9 @@ let screen = null;
 function route() {
   if (wantsSetup() || !cfg) return 'setup';
   if (getTrip()) return 'trip';
-  if (!me() || !teachers().includes(me())) return 'pick';
   const d = LS.get('lastDone');
-  return LS.get('showDone') && d && sameDay(d.at) ? 'done' : 'home';
+  if (LS.get('showDone') && d && sameDay(d.at)) return 'done';
+  return !me() || !teachers().includes(me()) ? 'pick' : 'home';
 }
 // keep the settings in the address, so "add to home screen" (iOS keeps its own storage) and reloads always carry them
 function keepLink() {
@@ -232,6 +237,18 @@ function render(force) {
 }
 
 const REMIND = [[60, 'שעה'], [90, 'שעה וחצי'], [120, 'שעתיים'], [180, '3 שעות'], [240, '4 שעות']];
+function bindPaste() {
+  if (!$('#paste')) return;
+  const go = () => {
+    const v = $('#paste').value.trim(), m = v.match(/[#&]c=([A-Za-z0-9_-]+)/);
+    let c = null; try { c = m && cleanConfig(b64d(m[1])); } catch { /* bad */ }
+    if (!c) return toast('זה לא הקישור של האפליקציה, או שחסר בו חלק');
+    cfg = c; LS.set('cfg', c); badLink = false;
+    history.replaceState(null, '', location.pathname + '#c=' + b64e(c)); render();
+  };
+  $('#pasteOk').onclick = go;
+  $('#paste').onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); go(); } };
+}
 function lockScreen(pasteCard) {
   app.innerHTML = `
     ${hero({ kind: 'setup', sub: 'הגדרות המעון', body: `<h1>כניסת מנהלת</h1><p>ההגדרות פתוחות רק למי שיש לה את קוד המנהלת.</p>` })}
@@ -252,11 +269,12 @@ function lockScreen(pasteCard) {
     session.set(); render('setup');
   };
   $('#unlock').onclick = go;
+  bindPaste();
   $('#pin').onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); go(); } };
   if (cfg) $('#back').onclick = () => { history.replaceState(null, '', location.pathname + '#c=' + b64e(cfg)); render(); };
 }
 function setupScreen() {
-  const c = cfg || { gan: '', phone: '', teachers: [], remind: 120, p: '', ch: '' };
+  let c = cfg || { gan: '', phone: '', teachers: [], remind: 120, p: '', ch: '' };
   let ch = c.ch || '';
   let list = [...new Set([...c.teachers, ...extras()])], remind = c.remind || 120;
   const pasteCard = `<section class="card">
@@ -303,7 +321,7 @@ function setupScreen() {
   };
   const saveList = () => {
     if (!cfg) return false;
-    cfg = { ...cfg, teachers: [...list], u: Date.now() };
+    cfg = c = { ...cfg, teachers: [...list], u: Date.now() };
     LS.set('cfg', cfg); LS.set('extraTeachers', []);
     return true;
   };
@@ -326,17 +344,7 @@ function setupScreen() {
   drawCh();
   app.querySelectorAll('[data-r]').forEach(b => b.onclick = () => { remind = +b.dataset.r; $('#remind').value = remind; drawSeg(); });
   if (cfg) $('#back').onclick = () => { history.replaceState(null, '', location.pathname + '#c=' + b64e(cfg)); render(); };
-  if ($('#paste')) {
-    const go = () => {
-      const v = $('#paste').value.trim(), m = v.match(/[#&]c=([A-Za-z0-9_-]+)/);
-      let c = null; try { c = m && cleanConfig(b64d(m[1])); } catch { /* bad */ }
-      if (!c) return toast('זה לא הקישור של האפליקציה, או שחסר בו חלק');
-      cfg = c; LS.set('cfg', c); badLink = false;
-      history.replaceState(null, '', location.pathname + '#c=' + b64e(c)); render();
-    };
-    $('#pasteOk').onclick = go;
-    $('#paste').onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); go(); } };
-  }
+  bindPaste();
   $('#save').onclick = async () => {
     addNames();
     const np = $('#newPin').value.trim();
@@ -345,7 +353,7 @@ function setupScreen() {
     if (!nc.gan) return toast('חסר שם המעון');
     if (nc.phone && !phoneOk(normPhone(nc.phone))) return toast('מספר הטלפון לא תקין');
     if (np) { try { nc.p = await pinHash(np); } catch { return toast('הדפדפן הזה לא תומך בשינוי הקוד'); } $('#newPin').value = ''; toast('הקוד החדש נשמר'); }
-    cfg = nc; badLink = false; LS.set('cfg', nc); LS.set('extraTeachers', []);
+    cfg = c = nc; badLink = false; LS.set('cfg', nc); LS.set('extraTeachers', []);
     const link = linkFor(nc);
     $('#out').innerHTML = `
       <section class="card ready">
@@ -552,12 +560,20 @@ function doneScreen() {
   if (d.msg) $('#copyMsg').onclick = () => copyText(d.msg.replace(/\*/g, ''), 'ההודעה הועתקה. אפשר להדביק אותה בכל אפליקציה');
 }
 
-window.addEventListener('hashchange', () => { cfg = readConfig(); if (badLink && cfg) toast('הקישור לא שלם. נשארות ההגדרות הקודמות'); render(); });
+window.addEventListener('hashchange', () => { cfg = readConfig(); if (linkNote()) toast(linkNote()); render(); });
 // another tab, or coming back from WhatsApp / the background: show what is really saved now
-const resync = () => { if (screen === 'setup' && !wantsSetup() && cfg) return; const c = readConfig(); if (c) cfg = c; if (route() !== screen) render(); };
+const resync = () => {
+  if (screen === 'setup' && !wantsSetup() && cfg) return;
+  const was = teachers().join('\n'), c = readConfig(false); if (c) cfg = c;
+  if (route() !== screen || (screen === 'pick' && teachers().join('\n') !== was)) return render();
+  // screens without roster-dependent markup stay as they are; refresh only what is derived from the settings
+  if (screen !== 'setup') keepLink();
+  iosManifest();
+  const t = getTrip(); if (t) scheduleNotif(t);
+};
 window.addEventListener('storage', e => { if (!e.key || ['trip', 'me', 'cfg', 'showDone', 'extraTeachers'].includes(e.key)) resync(); });
 window.addEventListener('pageshow', e => { if (e.persisted) resync(); });
 document.addEventListener('visibilitychange', () => { if (!document.hidden) resync(); });
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
-if (badLink && cfg) setTimeout(() => toast('הקישור לא שלם. נשארות ההגדרות הקודמות'), 300);
+if (linkNote()) setTimeout(() => toast(linkNote()), 300);
 render();
