@@ -45,7 +45,7 @@ function cleanConfig(c) {
   const teachers = [...new Set((Array.isArray(c.teachers) ? c.teachers : []).map(cleanName).filter(Boolean))];
   if (!gan && !teachers.length) return null;
   const remind = Math.round(+c.remind);
-  return { gan, phone: typeof c.phone === 'string' || typeof c.phone === 'number' ? String(c.phone).trim() : '', remind: remind >= 5 && remind <= 1440 ? remind : 120, teachers, u: +c.u || 0, p: typeof c.p === 'string' && /^[0-9a-f]{64}$/.test(c.p) ? c.p : '' };
+  return { gan, phone: typeof c.phone === 'string' || typeof c.phone === 'number' ? String(c.phone).trim() : '', remind: remind >= 5 && remind <= 1440 ? remind : 120, teachers, u: +c.u || 0, id: typeof c.id === 'string' && /^[a-z0-9]{4,16}$/.test(c.id) ? c.id : '', p: typeof c.p === 'string' && /^[0-9a-f]{64}$/.test(c.p) ? c.p : '' };
 }
 
 // ---------- manager code: only its hash is kept (in the app for the default code, in the link once she changes it) ----------
@@ -59,19 +59,24 @@ const hashParts = () => location.hash.replace(/^#/, '').split(/[&#]/);
 const hashCfg = () => (hashParts().find(x => x.startsWith('c=')) || '').slice(2);
 const wantsSetup = () => hashParts().includes('setup');
 let badLink = false;
-function readConfig() {
+// id stays the same across edits (also renames); links made before ids existed fall back to the name
+const sameGan = (a, b) => a.id && b.id ? a.id === b.id : a.gan === b.gan;
+let tripLock = false;
+function readConfig(fromHash = true) {
   const cached = cleanConfig(LS.get('cfg'));
-  const raw = hashCfg();
-  badLink = false;
+  const raw = fromHash ? hashCfg() : '';
+  badLink = false; tripLock = false;
   if (raw) {
     let c = null;
     try { c = cleanConfig(b64d(raw)); } catch { /* bad link */ }
     if (!c) badLink = true;
+    else if (cached && !sameGan(c, cached) && LS.get('trip')) tripLock = true;
     // an older link (e.g. the one an installed app was saved with) must not replace newer settings
-    else if (!cached || c.gan !== cached.gan || c.u >= cached.u) { LS.set('cfg', c); return c; }
+    else if (!cached || !sameGan(c, cached) || c.u >= cached.u) { LS.set('cfg', c); return c; }
   }
   return cached;
 }
+const linkNote = () => badLink && cfg ? 'הקישור לא שלם. נשארות ההגדרות הקודמות' : tripLock ? 'יש טיול פתוח במעון אחר. מסיימים אותו ואז פותחים שוב את הקישור' : '';
 let cfg = readConfig();
 const linkFor = c => location.origin + location.pathname + '#c=' + b64e(c);
 function normPhone(p) {
@@ -333,7 +338,7 @@ function setupScreen() {
     addNames();
     const np = $('#newPin').value.trim();
     if (np && !/^\d{4,12}$/.test(np)) return toast('הקוד צריך להיות 4 עד 12 ספרות');
-    const nc = { gan: $('#gan').value.trim(), phone: $('#phone').value.trim(), remind, teachers: [...list], u: Date.now(), p: c.p || '' };
+    const nc = { gan: $('#gan').value.trim(), phone: $('#phone').value.trim(), remind, teachers: [...list], u: Date.now(), id: c.id || Math.random().toString(36).slice(2, 10).padEnd(4, '0'), p: c.p || '' };
     if (!nc.gan) return toast('חסר שם המעון');
     if (!nc.teachers.length) return toast('צריך לפחות גננת אחת');
     if (nc.phone && !phoneOk(normPhone(nc.phone))) return toast('מספר הטלפון לא תקין');
@@ -531,12 +536,12 @@ function doneScreen() {
   if (d.msg) $('#copyMsg').onclick = () => copyText(d.msg.replace(/\*/g, ''), 'ההודעה הועתקה. אפשר להדביק אותה בכל אפליקציה');
 }
 
-window.addEventListener('hashchange', () => { cfg = readConfig(); if (badLink && cfg) toast('הקישור לא שלם. נשארות ההגדרות הקודמות'); render(); });
+window.addEventListener('hashchange', () => { cfg = readConfig(); if (linkNote()) toast(linkNote()); render(); });
 // another tab, or coming back from WhatsApp / the background: show what is really saved now
-const resync = () => { if (screen === 'setup' && !wantsSetup() && cfg) return; const c = readConfig(); if (c) cfg = c; if (route() !== screen) render(); };
+const resync = () => { if (screen === 'setup' && !wantsSetup() && cfg) return; const c = readConfig(false); if (c) cfg = c; if (route() !== screen) render(); };
 window.addEventListener('storage', e => { if (!e.key || ['trip', 'me', 'cfg', 'showDone', 'extraTeachers'].includes(e.key)) resync(); });
 window.addEventListener('pageshow', e => { if (e.persisted) resync(); });
 document.addEventListener('visibilitychange', () => { if (!document.hidden) resync(); });
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
-if (badLink && cfg) setTimeout(() => toast('הקישור לא שלם. נשארות ההגדרות הקודמות'), 300);
+if (linkNote()) setTimeout(() => toast(linkNote()), 300);
 render();
