@@ -44,7 +44,7 @@ function cleanConfig(c) {
   const teachers = [...new Set((Array.isArray(c.teachers) ? c.teachers : []).map(cleanName).filter(Boolean))];
   if (!gan && !teachers.length) return null;
   const remind = Math.round(+c.remind);
-  return { gan, phone: typeof c.phone === 'string' || typeof c.phone === 'number' ? String(c.phone).trim() : '', remind: remind >= 5 && remind <= 1440 ? remind : 120, teachers, ch: c.ch === 'sms' ? 'sms' : '', u: +c.u || 0, p: typeof c.p === 'string' && /^[0-9a-f]{64}$/.test(c.p) ? c.p : '' };
+  return { gan, phone: typeof c.phone === 'string' || typeof c.phone === 'number' ? String(c.phone).trim() : '', remind: remind >= 5 && remind <= 1440 ? remind : 120, teachers, phone2: typeof c.phone2 === 'string' || typeof c.phone2 === 'number' ? String(c.phone2).trim() : '', ch: c.ch === 'sms' ? 'sms' : '', u: +c.u || 0, p: typeof c.p === 'string' && /^[0-9a-f]{64}$/.test(c.p) ? c.p : '' };
 }
 
 // ---------- manager code: only its hash is kept (in the app for the default code, in the link once she changes it) ----------
@@ -99,9 +99,16 @@ const dur = ms => { const m = Math.max(0, Math.round(ms / 60000)); const h = Mat
 const clock = ms => { const s = Math.max(0, Math.floor(ms / 1000)); return [Math.floor(s / 3600), Math.floor(s / 60) % 60, s % 60].map(n => String(n).padStart(2, '0')).join(':'); };
 
 function toast(t) { const el = $('#toast'); el.textContent = t; el.hidden = false; clearTimeout(toast.t); toast.t = setTimeout(() => el.hidden = true, 2600); }
-function sendWhatsApp(text) {
-  const phone = normPhone(cfg?.phone);
-  if (cfg?.ch === 'sms') { location.href = 'sms:' + (phoneOk(phone) ? '+' + phone : '') + '?&body=' + encodeURIComponent(text.replace(/\*/g, '')); return; }
+const second = () => cfg?.ch !== 'sms' && phoneOk(normPhone(cfg?.phone2));
+function sendWhatsApp(text, toSecond) {
+  const phone = normPhone(toSecond ? cfg?.phone2 : cfg?.phone);
+  if (cfg?.ch === 'sms') {
+    const to = [cfg?.phone, cfg?.phone2].map(normPhone).filter(phoneOk).map(n => '+' + n);
+    const body = encodeURIComponent(text.replace(/\*/g, ''));
+    const ios = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+    location.href = to.length > 1 ? (ios ? `sms://open?addresses=${to.join(',')}&body=${body}` : `sms:${to.join(',')}?body=${body}`) : `sms:${to[0] || ''}?&body=${body}`;
+    return;
+  }
   location.href = (phoneOk(phone) ? `https://wa.me/${phone}` : 'https://wa.me/') + '?text=' + encodeURIComponent(text);
 }
 function copyText(text, okMsg) {
@@ -281,6 +288,8 @@ function setupScreen() {
         ${head(I.wa, 'מספר קב"ט המועצה', 'לכאן יגיעו הודעות היציאה והחזרה. אם משאירים ריק, הגננת בוחרת למי לשלוח', 'g')}
         <div class="seg" id="chSeg" style="margin-bottom:12px"><button type="button" data-ch="">וואטסאפ</button><button type="button" data-ch="sms">הודעה רגילה (SMS)</button></div>
         ${inp(I.wa, `<input id="phone" inputmode="tel" dir="ltr" value="${esc(c.phone)}" placeholder="050-1234567">`)}
+        <div class="hint" style="margin-top:12px">מספר נוסף (לא חובה), למשל של המנהלת. גם הוא יקבל את ההודעות</div>
+        ${inp(I.wa, `<input id="phone2" inputmode="tel" dir="ltr" value="${esc(c.phone2 || '')}" placeholder="050-7654321">`)}
       </section>
       <section class="card">
         ${head(I.bell, 'תזכורת לגננת', 'אחרי כמה זמן להזכיר לסמן "חזרנו"', 'o')}
@@ -335,10 +344,11 @@ function setupScreen() {
     addNames();
     const np = $('#newPin').value.trim();
     if (np && !/^\d{4,12}$/.test(np)) return toast('הקוד צריך להיות 4 עד 12 ספרות');
-    const nc = { gan: $('#gan').value.trim(), phone: $('#phone').value.trim(), remind, teachers: [...list], ch, u: Date.now(), p: c.p || '' };
+    const nc = { gan: $('#gan').value.trim(), phone: $('#phone').value.trim(), phone2: $('#phone2').value.trim(), remind, teachers: [...list], ch, u: Date.now(), p: c.p || '' };
     if (!nc.gan) return toast('חסר שם המעון');
     if (!nc.teachers.length) return toast('צריך לפחות גננת אחת');
     if (nc.phone && !phoneOk(normPhone(nc.phone))) return toast('מספר הטלפון לא תקין');
+    if (nc.phone2 && !phoneOk(normPhone(nc.phone2))) return toast('המספר הנוסף לא תקין');
     if (np) { try { nc.p = await pinHash(np); } catch { return toast('הדפדפן הזה לא תומך בשינוי הקוד'); } $('#newPin').value = ''; toast('הקוד החדש נשמר'); }
     cfg = nc; badLink = false; LS.set('cfg', nc);
     const link = linkFor(nc);
@@ -471,6 +481,7 @@ function tripScreen() {
         ${head(I.bell, `תזכורת לעדכן חזרה: ${when(remindAt(t))}`, 'כדי שהתזכורת תקפוץ גם כשהאפליקציה סגורה, מוסיפים אותה ליומן', 'o')}
         <button class="btn soft" id="cal">${I.cal}הוספת תזכורת ליומן</button>
       </section>
+      ${second() ? `<button class="btn soft" id="out2">${I.wa}שליחת הודעת היציאה גם למספר הנוסף</button>` : ''}
       <section class="card">${stepper('kidsBack', t.kids, `<span class="tag g">${I.kid}</span>כמה ילדים חזרו?`)}</section>
       <div class="foot">
         <button class="link" id="resend">${I.wa}שליחה חוזרת של הודעת היציאה</button>
@@ -511,6 +522,7 @@ function tripScreen() {
     sendWhatsApp(msg);
   };
   $('#resend').onclick = () => sendWhatsApp(outMsg(t));
+  if (second()) $('#out2').onclick = () => sendWhatsApp(outMsg(t), true);
   $('#copyMsg').onclick = () => copyText(outMsg(t).replace(/\*/g, ''), 'ההודעה הועתקה. אפשר להדביק אותה בכל אפליקציה');
   $('#cancel').onclick = () => { if (confirm('לבטל את הטיול בלי לשלוח הודעה?')) { LS.set('trip', null); render('home'); } };
 }
@@ -532,11 +544,13 @@ function doneScreen() {
         <div><span>משך</span><b>${d.took ? dur(d.took) : ''}</b></div>
       </section>
       ${d.msg ? `<section class="card">${head(I.wa, 'ההודעה שנשלחה', 'אם לא נשלחה, אפשר לשלוח שוב', 'g')}<div class="msg">${esc(d.msg).replace(/\*/g, '')}</div></section>` : ''}
+      ${d.msg && second() ? `<button class="btn soft" id="back2">${I.wa}שליחת הודעת החזרה גם למספר הנוסף</button>` : ''}
       <div class="foot"><button class="link" id="resend">${I.wa}שליחה חוזרת של הודעת החזרה</button>${d.msg ? `<button class="link" id="copyMsg">${I.copy}העתקת ההודעה</button>` : ''}</div>
     </div>
     <div class="dock"><button class="btn big go" id="new"><span class="bi">${I.bus}</span>טיול חדש</button></div>`;
   $('#new').onclick = () => { LS.set('showDone', null); render(); };
   $('#resend').onclick = () => d.msg && sendWhatsApp(d.msg);
+  if (d.msg && second()) $('#back2').onclick = () => sendWhatsApp(d.msg, true);
   if (d.msg) $('#copyMsg').onclick = () => copyText(d.msg.replace(/\*/g, ''), 'ההודעה הועתקה. אפשר להדביק אותה בכל אפליקציה');
 }
 
