@@ -299,12 +299,18 @@ function setupScreen() {
     </div>`;
   const drawChips = () => {
     $('#chips').innerHTML = list.length ? list.map((n, i) => `<span class="chipx" style="--c:${color(n)}">${avatar(n, 'xs')}${esc(n)}<button type="button" data-rm="${i}" aria-label="הסרה">${I.x}</button></span>`).join('') : '<span class="empty">עוד לא נוספו גננות</span>';
-    app.querySelectorAll('[data-rm]').forEach(b => b.onclick = () => { list.splice(+b.dataset.rm, 1); drawChips(); });
+    app.querySelectorAll('[data-rm]').forEach(b => b.onclick = () => { const n = list.splice(+b.dataset.rm, 1)[0]; drawChips(); if (saveList()) toast(`${n} נמחקה מהרשימה`); });
+  };
+  const saveList = () => {
+    if (!cfg || !list.length) return false;
+    cfg = { ...cfg, teachers: [...list], u: Date.now() };
+    LS.set('cfg', cfg); LS.set('extraTeachers', []);
+    return true;
   };
   const addNames = (text = $('#teachers').value) => {
     const v = text.split(/[\r\n,;]/).map(cleanName).filter(Boolean);
     v.forEach(n => { if (!list.includes(n)) list.push(n); });
-    $('#teachers').value = ''; drawChips(); return v.length;
+    $('#teachers').value = ''; drawChips(); if (v.length) saveList(); return v.length;
   };
   const drawSeg = () => app.querySelectorAll('[data-r]').forEach(b => b.classList.toggle('on', +b.dataset.r === remind));
   drawChips(); drawSeg();
