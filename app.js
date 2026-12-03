@@ -274,7 +274,7 @@ function lockScreen(pasteCard) {
   if (cfg) $('#back').onclick = () => { history.replaceState(null, '', location.pathname + '#c=' + b64e(cfg)); render(); };
 }
 function setupScreen() {
-  const c = cfg || { gan: '', phone: '', teachers: [], remind: 120, p: '' };
+  let c = cfg || { gan: '', phone: '', teachers: [], remind: 120, p: '' };
   let list = [...c.teachers], remind = c.remind || 120;
   const pasteCard = `<section class="card">
         ${head(I.link, badLink ? 'הקישור שנפתח לא שלם' : 'גננת? יש לך קישור מהמנהלת', badLink ? 'כנראה חסר בו חלק. אפשר להדביק כאן את הקישור המלא, או לבקש מהמנהלת לשלוח שוב' : 'פותחים אותו, או מדביקים אותו כאן', 'g')}
@@ -343,7 +343,7 @@ function setupScreen() {
     if (!nc.teachers.length) return toast('צריך לפחות גננת אחת');
     if (nc.phone && !phoneOk(normPhone(nc.phone))) return toast('מספר הטלפון לא תקין');
     if (np) { try { nc.p = await pinHash(np); } catch { return toast('הדפדפן הזה לא תומך בשינוי הקוד'); } $('#newPin').value = ''; toast('הקוד החדש נשמר'); }
-    cfg = nc; badLink = false; LS.set('cfg', nc);
+    cfg = c = nc; badLink = false; LS.set('cfg', nc);
     const link = linkFor(nc);
     $('#out').innerHTML = `
       <section class="card ready">
