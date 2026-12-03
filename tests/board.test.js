@@ -212,18 +212,18 @@ test('the board needs the manager code on a new phone', async () => {
 });
 
 test('junk on the channel and other gans\' reports are ignored', async () => {
-  const a = await newGan(['רינה']), b = await newGan(['זרה']);
+  const a = await newGan(['רינה']), b = await newGan(['שושנה']);
   assert.ok((await ntfy(NTFY + a.topic, { method: 'POST', body: 'hello' })).ok);
   assert.ok((await ntfy(NTFY + a.topic, { method: 'POST', body: '{"v":1,"k":"out"}' })).ok);
   assert.ok((await ntfy(NTFY + a.topic, { method: 'POST', body: '{"v":2,"k":"out","id":"x","by":"<img src=x onerror=alert(1)>"}' })).ok);
   assert.ok((await ntfy(NTFY + a.topic, { method: 'POST', body: JSON.stringify({ v: 1, k: 'out', id: 'xss', by: '<b>x</b>', dest: '<img src=x onerror="window.pwned=1">', kids: 3, staff: 1, start: Date.now(), at: Date.now() }) })).ok);
-  await goOut(b.link, 'זרה');
+  await goOut(b.link, 'שושנה');
   await waitFor(async () => (await serverEvents(b.topic)).length === 1, 'other gan event');
   const before = errors.length;
   const m = await board(a.link);
   await refreshUntil(m, async () => (await m.locator('.gc').count()) === 1, 'only the valid event');
   assert.equal(await m.evaluate(() => window.pwned), undefined, 'no script injection');
-  assert.doesNotMatch(await m.textContent('.db'), /זרה/, 'no other gan');
+  assert.doesNotMatch(await m.textContent('.db'), /שושנה/, 'no other gan');
   assert.equal(errors.length, before, 'no page errors');
 });
 
