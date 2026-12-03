@@ -68,7 +68,7 @@ function readConfig() {
     try { c = cleanConfig(b64d(raw)); } catch { /* bad link */ }
     if (!c) badLink = true;
     // an older link (e.g. the one an installed app was saved with) must not replace newer settings
-    else if (!cached || c.u >= cached.u) { LS.set('cfg', c); return c; }
+    else if (!cached || c.gan !== cached.gan || c.u >= cached.u) { LS.set('cfg', c); return c; }
   }
   return cached;
 }
