@@ -402,13 +402,18 @@ function homeScreen() {
           ${stepper('kids', last.kids || '', `<span class="tag p">${I.kid}</span>ילדים`)}
           ${stepper('staff', last.staff || '', `<span class="tag v">${I.users}</span>אנשי צוות`)}
         </div>
-        <div class="field"><div class="lbl">שעת חזרה משוערת <small>לא חובה</small></div>${inp(I.clock, '<input id="eta" type="time">')}</div>
+        <div class="field"><div class="lbl">שעת חזרה משוערת <small>לא חובה</small></div>${inp(I.clock, '<input id="eta" type="text" inputmode="numeric" maxlength="5" dir="ltr" autocomplete="off" placeholder="15:30">')}</div>
       </section>
       <div class="foot"><button class="link" id="switch">${I.swap}לא ${esc(me())}? החלפת גננת</button></div>
     </div>
     <div class="dock"><button class="btn big go" id="go"><span class="bi">${I.bus}</span>יוצאים לטיול</button></div>`;
   bindSteppers();
   $('#switch').onclick = () => { setMe(null); render(); };
+  $('#eta').oninput = e => {
+    let v = e.target.value.replace(/[^\d:]/g, '');
+    if (!v.includes(':') && v.length > 2) v = v.length === 3 && +v[0] > 2 ? v[0] + ':' + v.slice(1) : v.slice(0, 2) + ':' + v.slice(2, 4);
+    e.target.value = v.slice(0, 5);
+  };
   $('#go').onclick = () => {
     if (getTrip()) return render();
     const kids = count($('#kids').value), staff = count($('#staff').value), dest = $('#dest').value.replace(/\s+/g, ' ').trim(), etaV = $('#eta').value;
@@ -418,8 +423,10 @@ function homeScreen() {
     if (!(staff > 0)) return toast(staff === 0 ? 'כמה אנשי צוות?' : 'מספר אנשי הצוות צריך להיות מספר שלם');
     if (staff > MAX_COUNT) return toast('מספר אנשי הצוות גדול מדי');
     let eta = null;
-    if (etaV) {
-      const [hh, mm] = etaV.split(':'); const d = new Date(); d.setHours(+hh, +mm, 0, 0);
+    if (etaV.trim()) {
+      const m = etaV.trim().match(/^([01]?\d|2[0-3]):?([0-5]\d)$/);
+      if (!m) return toast('שעת החזרה צריכה להיות כמו 15:30');
+      const [, hh, mm] = m; const d = new Date(); d.setHours(+hh, +mm, 0, 0);
       if (isNaN(d)) return toast('שעת החזרה לא תקינה');
       // an earlier hour is tomorrow only when it is late in the day (a trip that crosses midnight); otherwise it is a typo
       if (d <= Date.now()) { if (Date.now() - d < 12 * 3600000) return toast('שעת החזרה כבר עברה. לתקן או להשאיר ריק'); d.setDate(d.getDate() + 1); }
