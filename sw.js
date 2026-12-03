@@ -1,11 +1,11 @@
-const C = 'gan-trips-v10';
+const C = 'gan-trips-v11';
 const FILES = ['./', 'index.html', 'style.css', 'app.js', 'manifest.webmanifest', 'icon.svg', 'icon-180.png', 'icon-192.png', 'icon-512.png'];
 const WAIT = 3000;
 self.addEventListener('install', e => { self.skipWaiting(); e.waitUntil(caches.open(C).then(c => c.addAll(FILES.map(f => new Request(f, { cache: 'reload' }))))); });
 self.addEventListener('activate', e => e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== C).map(k => caches.delete(k)))).then(() => self.clients.claim())));
 self.addEventListener('fetch', e => {
   const req = e.request;
-  if (req.method !== 'GET' || req.headers.has('range') || new URL(req.url).pathname.includes('/docs/')) return;
+  if (req.method !== 'GET' || req.headers.has('range') || new URL(req.url).pathname.includes('/docs/') || new URL(req.url).hostname === 'ntfy.sh') return;
   const cached = () => caches.match(req, { ignoreSearch: true }).then(r => r || (req.mode === 'navigate' ? caches.match('index.html') : undefined));
   // fresh files when the network is fine; the saved copy when it is offline or very slow (weak signal on a trip)
   const net = fetch(req).then(r => {

@@ -18,6 +18,9 @@ const I = {
   swap: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 16l-4-4 4-4M3 12h14M17 8l4 4-4 4"/></svg>',
   bell: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 8a6 6 0 1112 0c0 7 3 9 3 9H3s3-2 3-9M10.3 21a1.9 1.9 0 003.4 0"/></svg>',
   cal: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4.5" width="18" height="16.5" rx="2.5"/><path d="M3 9.5h18M8 3v3M16 3v3"/></svg>',
+  radar: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 0118 0"/><path d="M7 12a5 5 0 0110 0"/><circle cx="12" cy="12" r="1.5" fill="currentColor"/><path d="M12 12l5-6"/></svg>',
+  refresh: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11a8 8 0 10-2.3 5.7M20 4v7h-7"/></svg>',
+  hist: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 103-6.7L3 8"/><path d="M3 3v5h5M12 7v5l3 2"/></svg>',
   alert: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l10 18H2z"/><path d="M12 10v4M12 17.5v.5"/></svg>',
 };
 const COLORS = ['#6366f1', '#ec4899', '#f59e0b', '#10b981', '#06b6d4', '#8b5cf6', '#ef4444', '#14b8a6'];
@@ -44,7 +47,7 @@ function cleanConfig(c) {
   const teachers = [...new Set((Array.isArray(c.teachers) ? c.teachers : []).map(cleanName).filter(Boolean))];
   if (!gan && !teachers.length) return null;
   const remind = Math.round(+c.remind);
-  return { gan, phone: typeof c.phone === 'string' || typeof c.phone === 'number' ? String(c.phone).trim() : '', remind: remind >= 5 && remind <= 1440 ? remind : 120, teachers, ch: c.ch === 'sms' ? 'sms' : '', u: +c.u || 0, p: typeof c.p === 'string' && /^[0-9a-f]{64}$/.test(c.p) ? c.p : '' };
+  return { gan, phone: typeof c.phone === 'string' || typeof c.phone === 'number' ? String(c.phone).trim() : '', remind: remind >= 5 && remind <= 1440 ? remind : 120, teachers, ch: c.ch === 'sms' ? 'sms' : '', t: typeof c.t === 'string' && /^[A-Za-z0-9_-]{20,64}$/.test(c.t) ? c.t : '', u: +c.u || 0, p: typeof c.p === 'string' && /^[0-9a-f]{64}$/.test(c.p) ? c.p : '' };
 }
 
 // ---------- manager code: only its hash is kept (in the app for the default code, in the link once she changes it) ----------
@@ -57,6 +60,7 @@ const session = { get: () => { try { return sessionStorage.getItem('adm') === '1
 const hashParts = () => location.hash.replace(/^#/, '').split(/[&#]/);
 const hashCfg = () => (hashParts().find(x => x.startsWith('c=')) || '').slice(2);
 const wantsSetup = () => hashParts().includes('setup');
+const wantsDash = () => hashParts().includes('dash');
 let badLink = false;
 function readConfig() {
   const cached = cleanConfig(LS.get('cfg'));
@@ -113,6 +117,51 @@ function copyText(text, okMsg) {
   };
   if (navigator.clipboard?.writeText) navigator.clipboard.writeText(text).then(() => toast(okMsg), fallback); else fallback();
 }
+// ---------- manager board: each report also goes to a free public relay (ntfy.sh), on a secret channel in the link; it keeps 12 hours ----------
+const NTFY = 'https://ntfy.sh/';
+const KEEP_H = 12;
+const newTopic = () => 'gan' + [...crypto.getRandomValues(new Uint8Array(24))].map(b => 'abcdefghijklmnopqrstuvwxyz0123456789'[b % 36]).join('');
+const tripId = t => String(t.start) + '-' + [...String(t.by || '')].reduce((a, c) => (a * 31 + c.charCodeAt(0)) >>> 0, 7).toString(36);
+function report(k, t, extra = {}) {
+  if (!cfg?.t) return;
+  const ev = { v: 1, k, id: tripId(t), by: t.by || me() || '', dest: t.dest, kids: t.kids, staff: t.staff, start: t.start, eta: t.eta || null, r: remindAt(t), at: Date.now(), ...extra };
+  LS.set('outbox', [...(LS.get('outbox') || []), { tp: cfg.t, g: cfg.gan, ev }].slice(-30));
+  flush();
+}
+const alertText = (g, e) => e.k === 'out'
+  ? [`🚌 ${e.by} יצאה לטיול`, `גן: ${g}\nיעד: ${e.dest}\nילדים: ${e.kids} · צוות: ${e.staff}\nשעת חזרה ${e.eta ? 'משוערת' : 'לתזכורת'}: ${hhmm(e.r)}`]
+  : e.k === 'back'
+    ? [`${e.back !== e.kids ? '⚠️' : '✅'} ${e.by} חזרה מהטיול`, `גן: ${g}\nיעד: ${e.dest}\nילדים שחזרו: ${e.back} מתוך ${e.kids}`]
+    : [`↩️ ${e.by} ביטלה טיול`, `גן: ${g}\nיעד: ${e.dest}`];
+async function flush() {
+  if (flush.busy) return;
+  flush.busy = true;
+  try {
+    for (;;) {
+      const q = (LS.get('outbox') || []).filter(x => x?.ev && Date.now() - x.ev.at < KEEP_H * 3600000);
+      LS.set('outbox', q.length ? q : null);
+      if (!q.length) break;
+      const { tp, g, ev, tried } = q[0];
+      const same = x => x?.ev?.id === ev.id && x.ev.k === ev.k && x.ev.at === ev.at;
+      // the page may have left for WhatsApp before the answer came: if it already arrived, do not send (and alert) twice
+      if (tried) {
+        const seen = await fetch(NTFY + tp + '/json?poll=1&since=' + KEEP_H + 'h', { cache: 'no-store' }).then(r => r.ok ? r.text() : null, () => null);
+        if (seen == null) break;
+        if (seen.split('\n').some(l => { try { const e = JSON.parse(JSON.parse(l).message); return e.id === ev.id && e.k === ev.k && e.at === ev.at; } catch { return false; } })) {
+          LS.set('outbox', (LS.get('outbox') || []).filter(x => !same(x))); continue;
+        }
+      }
+      LS.set('outbox', (LS.get('outbox') || []).map(x => same(x) ? { ...x, tried: true } : x));
+      const [title, body] = alertText(g, ev);
+      fetch(NTFY + tp + '-a?title=' + encodeURIComponent(title) + '&tags=' + (ev.k === 'out' ? 'bus' : ev.k === 'back' ? 'house' : 'leftwards_arrow_with_hook'), { method: 'POST', body, keepalive: true }).catch(() => {});
+      const ok = await fetch(NTFY + tp, { method: 'POST', body: JSON.stringify(ev), keepalive: true }).then(r => r.ok, () => false);
+      if (!ok) break;
+      LS.set('outbox', (LS.get('outbox') || []).filter(x => !same(x)));
+    }
+  } finally { flush.busy = false; }
+}
+window.addEventListener('online', flush);
+
 const remindAt = t => t.eta || t.start + (cfg?.remind || 120) * 60000;
 function icsFile(t) {
   const f = d => new Date(d).toISOString().replace(/[-:]/g, '').replace(/\.\d+/, '');
@@ -199,6 +248,7 @@ const inp = (icon, html) => `<label class="inp"><span class="ii">${icon}</span>$
 let screen = null;
 function route() {
   if (wantsSetup() || !cfg) return 'setup';
+  if (wantsDash()) return 'dash';
   if (getTrip()) return 'trip';
   if (!me() || !teachers().includes(me())) return 'pick';
   const d = LS.get('lastDone');
@@ -207,7 +257,7 @@ function route() {
 // keep the settings in the address, so "add to home screen" (iOS keeps its own storage) and reloads always carry them
 function keepLink() {
   if (!cfg || wantsSetup() || hashCfg() === b64e(cfg)) return;
-  try { history.replaceState(null, '', location.pathname + location.search + '#c=' + b64e(cfg)); } catch { /* ignore */ }
+  try { history.replaceState(null, '', location.pathname + location.search + '#c=' + b64e(cfg) + (wantsDash() ? '&dash' : '')); } catch { /* ignore */ }
 }
 const isIOS = /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 const standalone = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
@@ -221,27 +271,28 @@ function iosManifest() {
   l.href = 'data:application/manifest+json;charset=utf-8,' + encodeURIComponent(JSON.stringify(m));
 }
 function render(force) {
-  clearInterval(render.tick);
+  clearInterval(render.tick); clearInterval(render.poll);
   document.querySelector('.sheet')?.remove();
   screen = force || route();
   if (screen !== 'setup') keepLink();
   iosManifest();
   document.body.dataset.screen = screen;
-  ({ setup: setupScreen, pick: pickScreen, home: homeScreen, trip: tripScreen, done: doneScreen })[screen]();
+  ({ setup: setupScreen, pick: pickScreen, home: homeScreen, trip: tripScreen, done: doneScreen, dash: dashScreen })[screen]();
   window.scrollTo(0, 0);
 }
 
 const REMIND = [[60, 'שעה'], [90, 'שעה וחצי'], [120, 'שעתיים'], [180, '3 שעות'], [240, '4 שעות']];
-function lockScreen(pasteCard) {
+const dashOk = () => session.get() || LS.get('dashKey') === (cfg?.p || DEFAULT_PIN);
+function lockScreen(pasteCard, target = 'setup') {
   app.innerHTML = `
-    ${hero({ kind: 'setup', sub: 'הגדרות המעון', body: `<h1>כניסת מנהלת</h1><p>ההגדרות פתוחות רק למי שיש לה את קוד המנהלת.</p>` })}
+    ${hero({ kind: 'setup', sub: target === 'dash' ? 'לוח מנהלת' : 'הגדרות המעון', body: `<h1>כניסת מנהלת</h1><p>${target === 'dash' ? 'הלוח' : 'ההגדרות'} פתוחים רק למי שיש לה את קוד המנהלת.</p>` })}
     <div class="body">
       ${!cfg || badLink ? pasteCard : ''}
       <section class="card">
         ${head(I.lock, 'קוד מנהלת', 'מקלידים את הקוד ולוחצים כניסה', 'v')}
         ${inp(I.lock, '<input id="pin" type="password" inputmode="numeric" autocomplete="off" maxlength="12" dir="ltr" placeholder="••••••">')}
       </section>
-      <button class="btn" id="unlock">${I.lock}כניסה להגדרות</button>
+      <button class="btn" id="unlock">${I.lock}${target === 'dash' ? 'כניסה ללוח' : 'כניסה להגדרות'}</button>
       ${cfg ? `<div class="foot"><button class="link" id="back">חזרה לאפליקציה</button></div>` : ''}
     </div>`;
   const go = async () => {
@@ -249,7 +300,7 @@ function lockScreen(pasteCard) {
     if (!v) return toast('מה הקוד?');
     let h = ''; try { h = await pinHash(v); } catch { return toast('הדפדפן הזה לא תומך בבדיקת הקוד'); }
     if (h !== (cfg?.p || DEFAULT_PIN)) { $('#pin').value = ''; return toast('הקוד לא נכון'); }
-    session.set(); render('setup');
+    session.set(); LS.set('dashKey', h); render(target);
   };
   $('#unlock').onclick = go;
   $('#pin').onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); go(); } };
@@ -268,6 +319,7 @@ function setupScreen() {
     ${hero({ kind: 'setup', sub: 'הגדרות המעון', body: `<h1>${cfg ? 'עריכת הגדרות' : 'ברוכים הבאים'}</h1><p>ממלאים פעם אחת ושולחים לגננות קישור. בלי הרשמה.</p>` })}
     <div class="body">
       ${!cfg || badLink ? pasteCard : ''}
+      ${cfg ? `<button class="dashlink" id="toDash"><span class="chi g">${I.radar}</span><span><b>לוח מנהלת: מי בטיול עכשיו</b><small>רואים מי בחוץ, בזמן אמת</small></span><i>‹</i></button>` : ''}
       <section class="card">
         ${head(I.home, 'פרטי הגן', 'השם יופיע בכל הודעה')}
         ${inp(I.bus, `<input id="gan" maxlength="60" value="${esc(c.gan)}" placeholder="למשל: מעון החצב">`)}
@@ -303,7 +355,7 @@ function setupScreen() {
   };
   const saveList = () => {
     if (!cfg) return false;
-    cfg = { ...cfg, teachers: [...list], u: Date.now() };
+    cfg = { ...cfg, teachers: [...list], t: cfg.t || newTopic(), u: Date.now() };
     LS.set('cfg', cfg); LS.set('extraTeachers', []);
     return true;
   };
@@ -326,6 +378,7 @@ function setupScreen() {
   drawCh();
   app.querySelectorAll('[data-r]').forEach(b => b.onclick = () => { remind = +b.dataset.r; $('#remind').value = remind; drawSeg(); });
   if (cfg) $('#back').onclick = () => { history.replaceState(null, '', location.pathname + '#c=' + b64e(cfg)); render(); };
+  if (cfg) $('#toDash').onclick = () => openDash();
   if ($('#paste')) {
     const go = () => {
       const v = $('#paste').value.trim(), m = v.match(/[#&]c=([A-Za-z0-9_-]+)/);
@@ -341,7 +394,7 @@ function setupScreen() {
     addNames();
     const np = $('#newPin').value.trim();
     if (np && !/^\d{4,12}$/.test(np)) return toast('הקוד צריך להיות 4 עד 12 ספרות');
-    const nc = { gan: $('#gan').value.trim(), phone: $('#phone').value.trim(), remind, teachers: [...list], ch, u: Date.now(), p: c.p || '' };
+    const nc = { gan: $('#gan').value.trim(), phone: $('#phone').value.trim(), remind, teachers: [...list], ch, t: c.t || newTopic(), u: Date.now(), p: c.p || '' };
     if (!nc.gan) return toast('חסר שם המעון');
     if (nc.phone && !phoneOk(normPhone(nc.phone))) return toast('מספר הטלפון לא תקין');
     if (np) { try { nc.p = await pinHash(np); } catch { return toast('הדפדפן הזה לא תומך בשינוי הקוד'); } $('#newPin').value = ''; toast('הקוד החדש נשמר'); }
@@ -355,7 +408,13 @@ function setupScreen() {
         <div class="share" id="lnk">${esc(link)}</div>
         <div class="btns"><button class="btn wa" id="share">${I.wa}שליחה בוואטסאפ</button><button class="btn soft" id="copy">${I.copy}העתקה</button></div>
       </section>
+      <section class="card">
+        ${head(I.radar, 'לוח המנהלת', 'קישור אישי שלך. פותחים אותו ומוסיפים למסך הבית. לא שולחים לגננות', 'g')}
+        <div class="btns"><button class="btn soft" id="dashOpen">${I.radar}פתיחת הלוח</button><button class="btn soft" id="dashCopy">${I.copy}העתקה</button></div>
+      </section>
       <div class="foot"><button class="link" id="open">פתיחת האפליקציה במכשיר הזה</button></div>`;
+    $('#dashOpen').onclick = () => openDash();
+    $('#dashCopy').onclick = () => copyText(linkFor(nc) + '&dash', 'הקישור ללוח הועתק');
     $('#share').onclick = () => location.href = 'https://wa.me/?text=' + encodeURIComponent(`אפליקציית דיווח טיולים של ${nc.gan}.\nפותחים את הקישור, בוחרים את השם שלך ומוסיפים למסך הבית:\n${link}`);
     $('#copy').onclick = () => copyText(link, 'הקישור הועתק');
     $('#open').onclick = () => { history.replaceState(null, '', location.pathname + '#c=' + b64e(nc)); render(); };
@@ -371,8 +430,9 @@ function pickScreen() {
         ${teachers().map((t, i) => `<button class="name" data-i="${i}" style="--c:${color(t)};animation-delay:${60 + i * 50}ms">${avatar(t, 'lg')}<b>${esc(t)}</b>${extras().includes(t) && !(cfg?.teachers || []).includes(t) ? `<span class="del" data-del="${i}" role="button" aria-label="מחיקה">${I.x}</span>` : ''}</button>`).join('')}
         <button class="name add" id="add" style="animation-delay:${60 + teachers().length * 50}ms"><span class="av lg">${I.plus}</span><b>אני חדשה</b></button>
       </div>
-      <div class="foot"><button class="link" id="admin">${I.gear}ניהול (למנהלת)</button></div>
+      <div class="foot"><button class="link" id="admin">${I.gear}ניהול (למנהלת)</button><button class="link" id="dash">${I.radar}לוח מנהלת: מי בטיול</button></div>
     </div>`;
+  $('#dash').onclick = () => openDash();
   app.querySelectorAll('[data-del]').forEach(x => x.onclick = e => {
     e.stopPropagation();
     const n = teachers()[+x.dataset.del];
@@ -454,6 +514,7 @@ function homeScreen() {
     LS.set('last', { dest, kids, staff });
     LS.set('trip', t);
     LS.set('showDone', null);
+    report('out', t);
     render();
     sendWhatsApp(outMsg(t));
   };
@@ -519,12 +580,13 @@ function tripScreen() {
     LS.set('trip', null);
     LS.set('lastDone', { dest: t.dest, back, kids: t.kids, at: now, took: now - t.start, msg });
     LS.set('showDone', true);
+    report('back', t, { back });
     render();
     sendWhatsApp(msg);
   };
   $('#resend').onclick = () => sendWhatsApp(outMsg(t));
   $('#copyMsg').onclick = () => copyText(outMsg(t).replace(/\*/g, ''), 'ההודעה הועתקה. אפשר להדביק אותה בכל אפליקציה');
-  $('#cancel').onclick = () => { if (confirm('לבטל את הטיול בלי לשלוח הודעה?')) { LS.set('trip', null); render('home'); } };
+  $('#cancel').onclick = () => { if (confirm('לבטל את הטיול בלי לשלוח הודעה?')) { report('cancel', t); LS.set('trip', null); render('home'); } };
 }
 
 function doneScreen() {
@@ -552,12 +614,112 @@ function doneScreen() {
   if (d.msg) $('#copyMsg').onclick = () => copyText(d.msg.replace(/\*/g, ''), 'ההודעה הועתקה. אפשר להדביק אותה בכל אפליקציה');
 }
 
+function openDash() {
+  history.replaceState(null, '', location.pathname + '#c=' + b64e(cfg) + '&dash');
+  render();
+}
+const ago = ms => { const m = Math.max(0, Math.floor(ms / 60000)); const h = Math.floor(m / 60); return h ? `${h}:${String(m % 60).padStart(2, '0')} שע'` : `${m} דק'`; };
+const num = v => Number.isFinite(+v) && +v >= 0 && +v <= 10000 ? Math.round(+v) : null;
+const tsOk = v => Number.isFinite(+v) && +v > 1.6e12 && +v < 4e12 ? +v : null;
+function boardState(lines) {
+  const trips = new Map();
+  for (const l of lines) {
+    let m, e;
+    try { m = JSON.parse(l); if (m.event !== 'message') continue; e = JSON.parse(m.message); } catch { continue; }
+    if (!e || e.v !== 1 || typeof e.id !== 'string' || !['out', 'back', 'cancel'].includes(e.k)) continue;
+    const ev = { k: e.k, id: e.id.slice(0, 40), by: cleanName(e.by) || 'גננת', dest: String(e.dest || '').slice(0, 80), kids: num(e.kids), staff: num(e.staff), back: num(e.back),
+      start: tsOk(e.start), eta: tsOk(e.eta), r: tsOk(e.r), at: tsOk(e.at) || m.time * 1000 };
+    const cur = trips.get(ev.id);
+    if (!cur || (ev.k !== 'out' && cur.k === 'out') || (ev.k === cur.k && ev.at > cur.at)) trips.set(ev.id, { ...cur, ...ev, start: ev.start || cur?.start });
+  }
+  const all = [...trips.values()];
+  return {
+    out: all.filter(t => t.k === 'out').sort((a, b) => (a.start || 0) - (b.start || 0)),
+    back: all.filter(t => t.k === 'back').sort((a, b) => b.at - a.at),
+  };
+}
+function dashScreen() {
+  if (!dashOk()) return lockScreen('', 'dash');
+  const since = () => Date.now() - KEEP_H * 3600000;
+  let st = null, err = false, last = 0;
+  const draw = () => {
+    const now = Date.now();
+    const out = st?.out || [], late = out.filter(t => t.r && now > t.r);
+    const kids = out.reduce((a, t) => a + (t.kids || 0), 0), staff = out.reduce((a, t) => a + (t.staff || 0), 0);
+    const theme = late.length ? 'red' : out.length ? 'sun' : 'mint';
+    const big = !st ? '…' : out.length;
+    const label = !st ? 'טוען' : out.length === 0 ? 'כולם בגן' : out.length === 1 ? 'קבוצה בטיול' : 'קבוצות בטיול';
+    const tripCard = t => {
+      const isLate = t.r && now > t.r;
+      return `<article class="trip ${isLate ? 'late' : ''}" style="--c:${color(t.by)}">
+        <div class="tt">${avatar(t.by)}<div class="tn"><b>${esc(t.by)}</b><span>${I.pin}${esc(t.dest)}</span></div>
+          <div class="tl"><span>בחוץ</span><b data-since="${t.start || t.at}">${ago(now - (t.start || t.at))}</b></div></div>
+        <div class="tf">
+          <span class="ch2">${I.kid}<b>${t.kids ?? '?'}</b> ילדים</span><span class="ch2">${I.users}<b>${t.staff ?? '?'}</b> צוות</span>
+          <span class="ch2">${I.bus}יצאו <b>${t.start ? hhmm(t.start) : '?'}</b></span>
+        </div>
+        <div class="tr2 ${isLate ? 'bad' : ''}">${isLate ? I.alert : I.clock}${t.r ? (isLate ? `${t.eta ? 'עברה שעת החזרה' : 'עבר זמן התזכורת'} (${hhmm(t.r)}). באיחור של ${ago(now - t.r)}` : `${t.eta ? 'חזרה משוערת' : 'תזכורת לגננת'} ב-${hhmm(t.r)}`) : 'בלי שעת חזרה'}</div>
+      </article>`;
+    };
+    const backRow = t => {
+      const miss = t.kids != null && t.back != null && t.back !== t.kids;
+      return `<div class="brow ${miss ? 'bad' : ''}">${avatar(t.by, 'xs')}<div class="bn"><b>${esc(t.by)}</b><span>${esc(t.dest)}</span></div>
+        <div class="bk ${miss ? 'bad' : ''}">${miss ? I.alert : I.check}${t.back ?? '?'}/${t.kids ?? '?'}</div><time>${hhmm(t.at)}</time></div>`;
+    };
+    app.innerHTML = `
+      ${hero({ theme, kind: out.length ? 'trip' : 'done', sub: 'לוח מנהלת', body: `
+        <span class="pill"><span class="dot"></span>${err ? 'אין חיבור, מנסה שוב' : 'מתעדכן לבד כל 20 שניות'}</span>
+        <div class="dnum"><b>${big}</b><span>${label}</span></div>
+        <p>${out.length ? `${kids} ילדים ו-${staff} אנשי צוות בחוץ${late.length ? ` · <u>${late.length} באיחור</u>` : ''}` : st ? 'אין כרגע אף קבוצה בטיול' : ''}</p>` })}
+      <div class="body">
+        <section class="keep">
+          <div class="kh"><span class="ki">${I.hist}</span><div><b>מוצגות רק ${KEEP_H} השעות האחרונות</b><span>מ-${when(since())} ועד עכשיו</span></div></div>
+          <p>אין כאן היסטוריה. כל דיווח נמחק לבד אחרי ${KEEP_H} שעות. טיול שיצא לפני יותר מ-${KEEP_H} שעות ולא סומנה בו חזרה <b>לא יופיע כאן</b>. במקרה כזה בודקים בהודעות.</p>
+        </section>
+        ${!cfg.t ? `<section class="card">${head(I.alert, 'הלוח עוד לא מחובר', 'נכנסים להגדרות, לוחצים "יצירת קישור לגננות" ושולחים לגננות את הקישור החדש', 'o')}<button class="btn soft" id="toSetup">${I.gear}להגדרות</button></section>` : ''}
+        <h2 class="sec">${I.radar}בטיול עכשיו <span>${out.length}</span></h2>
+        ${out.length ? out.map(tripCard).join('') : `<div class="none">${st ? `${I.check}<b>כל הקבוצות בגן</b><span>כשגננת תסמן "יוצאים לטיול", היא תופיע כאן</span>` : `${I.refresh}<b>טוען…</b>`}</div>`}
+        <h2 class="sec">${I.check}חזרו מטיול <small>ב-${KEEP_H} השעות האחרונות</small> <span>${st?.back.length || 0}</span></h2>
+        ${st?.back.length ? `<section class="card list">${st.back.map(backRow).join('')}</section>` : `<div class="none sm">עוד לא חזרו קבוצות ב-${KEEP_H} השעות האחרונות</div>`}
+        <section class="card">
+          ${head(I.bell, 'התראה לטלפון בכל יציאה וחזרה', 'לא חובה. מתאים גם לקב"ט', 'v')}
+          <ol class="steps"><li>מתקינים את האפליקציה החינמית <b>ntfy</b> (<a href="https://apps.apple.com/app/ntfy/id1625396347" target="_blank" rel="noopener">אייפון</a> · <a href="https://play.google.com/store/apps/details?id=io.heckel.ntfy" target="_blank" rel="noopener">אנדרואיד</a>)</li><li>לוחצים <b>+</b> ומדביקים את שם הערוץ</li></ol>
+          <div class="share" dir="ltr">${esc((cfg.t || '') + '-a')}</div>
+          <button class="btn soft" id="topic" style="margin-top:10px">${I.copy}העתקת שם הערוץ</button>
+        </section>
+        <div class="foot">
+          <span class="upd">${last ? `עודכן ב-${new Date(last).toLocaleTimeString('he-IL', { hour12: false })}` : ''}</span>
+          <button class="link" id="refresh">${I.refresh}רענון עכשיו</button>
+          <button class="link" id="leave">חזרה לאפליקציה</button>
+        </div>
+      </div>`;
+    $('#refresh').onclick = load;
+    $('#leave').onclick = () => { history.replaceState(null, '', location.pathname + '#c=' + b64e(cfg)); render(); };
+    $('#topic').onclick = () => copyText((cfg.t || '') + '-a', 'שם הערוץ הועתק');
+    if ($('#toSetup')) $('#toSetup').onclick = () => render('setup');
+  };
+  async function load() {
+    if (!cfg.t) { st = { out: [], back: [] }; return draw(); }
+    try {
+      const r = await fetch(NTFY + cfg.t + '/json?poll=1&since=' + KEEP_H + 'h', { cache: 'no-store' });
+      if (!r.ok) throw 0;
+      st = boardState((await r.text()).split('\n').filter(Boolean)); err = false; last = Date.now();
+    } catch { err = true; }
+    if (screen === 'dash') { const y = scrollY; draw(); scrollTo(0, y); }
+  }
+  draw(); load();
+  render.poll = setInterval(() => { if (!document.hidden) load(); }, 20000);
+  render.tick = setInterval(() => app.querySelectorAll('[data-since]').forEach(x => x.textContent = ago(Date.now() - +x.dataset.since)), 15000);
+  dashScreen.load = load;
+}
+
 window.addEventListener('hashchange', () => { cfg = readConfig(); if (badLink && cfg) toast('הקישור לא שלם. נשארות ההגדרות הקודמות'); render(); });
 // another tab, or coming back from WhatsApp / the background: show what is really saved now
 const resync = () => { if (screen === 'setup' && !wantsSetup() && cfg) return; const c = readConfig(); if (c) cfg = c; if (route() !== screen) render(); };
 window.addEventListener('storage', e => { if (!e.key || ['trip', 'me', 'cfg', 'showDone', 'extraTeachers'].includes(e.key)) resync(); });
 window.addEventListener('pageshow', e => { if (e.persisted) resync(); });
-document.addEventListener('visibilitychange', () => { if (!document.hidden) resync(); });
+document.addEventListener('visibilitychange', () => { if (!document.hidden) { resync(); flush(); if (screen === 'dash') dashScreen.load?.(); } });
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
 if (badLink && cfg) setTimeout(() => toast('הקישור לא שלם. נשארות ההגדרות הקודמות'), 300);
 render();
+flush();
