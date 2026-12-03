@@ -277,6 +277,7 @@ function render(force) {
   if (screen !== 'setup') keepLink();
   iosManifest();
   document.body.dataset.screen = screen;
+  document.querySelector('meta[name=theme-color]')?.setAttribute('content', '#5a4cf5');
   ({ setup: setupScreen, pick: pickScreen, home: homeScreen, trip: tripScreen, done: doneScreen, dash: dashScreen })[screen]();
   window.scrollTo(0, 0);
 }
@@ -640,64 +641,108 @@ function boardState(lines) {
 }
 function dashScreen() {
   if (!dashOk()) return lockScreen('', 'dash');
-  const since = () => Date.now() - KEEP_H * 3600000;
-  let st = null, err = false, last = 0;
+  document.querySelector('meta[name=theme-color]')?.setAttribute('content', '#0b1020');
+  const H = 3600000, WIN = KEEP_H * H;
+  let st = null, err = false, last = 0, bellOpen = false;
+  const hm = ms => { const m = Math.max(0, Math.round(ms / 60000)); return `${Math.floor(m / 60)}:${String(m % 60).padStart(2, '0')}`; };
+  const longAgo = ms => { const m = Math.max(0, Math.round(ms / 60000)); const h = Math.floor(m / 60); return h ? `${h} שע' ו-${m % 60} דק'` : `${m} דק'`; };
   const draw = () => {
-    const now = Date.now();
-    const out = st?.out || [], late = out.filter(t => t.r && now > t.r);
+    const now = Date.now(), from = now - WIN;
+    const out = st?.out || [], back = st?.back || [];
+    const late = out.filter(t => t.r && now > t.r);
     const kids = out.reduce((a, t) => a + (t.kids || 0), 0), staff = out.reduce((a, t) => a + (t.staff || 0), 0);
-    const theme = late.length ? 'red' : out.length ? 'sun' : 'mint';
-    const big = !st ? '…' : out.length;
-    const label = !st ? 'טוען' : out.length === 0 ? 'כולם בגן' : out.length === 1 ? 'קבוצה בטיול' : 'קבוצות בטיול';
+    const miss = back.filter(t => t.kids != null && t.back != null && t.back !== t.kids);
+    const theme = !st ? 'wait' : late.length ? 'red' : out.length ? 'amber' : 'green';
+    const pos = t => Math.min(100, Math.max(0, (t - from) / WIN * 100));
+    const ticks = [];
+    for (let t = Math.ceil(from / H) * H; t <= now; t += H) {
+      const hr = new Date(t).getHours();
+      ticks.push(`<i class="tk ${hr % 3 ? '' : 'mj'}" style="inset-inline-start:${pos(t)}%">${hr % 3 ? '' : `<em>${String(hr).padStart(2, '0')}:00</em>`}</i>`);
+    }
+    const rows = [...out, ...back].sort((a, b) => (a.start || a.at) - (b.start || b.at)).map(t => {
+      const s = Math.max(from, t.start || t.at), e = t.k === 'back' ? t.at : now;
+      const isLate = t.k === 'out' && t.r && now > t.r, bad = t.k === 'back' && t.kids != null && t.back != null && t.back !== t.kids;
+      const cls = t.k === 'out' ? (isLate ? 'late' : 'out') : bad ? 'bad' : 'back';
+      const rm = t.k === 'out' && t.r && t.r > s && t.r < now ? `<i class="due" style="inset-inline-start:${pos(t.r)}%"></i>` : '';
+      return `<div class="gr"><span class="gn">${esc(t.by)}</span><div class="gt"><b class="bar ${cls}" style="inset-inline-start:${pos(s)}%;width:${Math.max(1.6, pos(e) - pos(s))}%"></b>${rm}</div></div>`;
+    }).join('');
     const tripCard = t => {
-      const isLate = t.r && now > t.r;
-      return `<article class="trip ${isLate ? 'late' : ''}" style="--c:${color(t.by)}">
-        <div class="tt">${avatar(t.by)}<div class="tn"><b>${esc(t.by)}</b><span>${I.pin}${esc(t.dest)}</span></div>
-          <div class="tl"><span>בחוץ</span><b data-since="${t.start || t.at}">${ago(now - (t.start || t.at))}</b></div></div>
-        <div class="tf">
-          <span class="ch2">${I.kid}<b>${t.kids ?? '?'}</b> ילדים</span><span class="ch2">${I.users}<b>${t.staff ?? '?'}</b> צוות</span>
-          <span class="ch2">${I.bus}יצאו <b>${t.start ? hhmm(t.start) : '?'}</b></span>
+      const s = t.start || t.at, isLate = t.r && now > t.r;
+      const p = t.r ? Math.min(100, (now - s) / Math.max(1, t.r - s) * 100) : 0;
+      return `<article class="dt ${isLate ? 'late' : ''}" style="--c:${color(t.by)}">
+        <header>${avatar(t.by)}<div class="dn"><b>${esc(t.by)}</b><span>${I.pin}${esc(t.dest)}</span></div>
+          <span class="chip ${isLate ? 'r' : t.r ? 'ok' : ''}">${isLate ? `${I.alert}באיחור` : t.r ? 'בזמן' : 'בלי שעת חזרה'}</span></header>
+        <div class="dc">
+          <div class="cd"><span>${isLate ? 'באיחור של' : t.r ? 'חזרה בעוד' : 'בחוץ כבר'}</span>${(d => d < H ? `<b>${Math.max(0, Math.round(d / 60000))}</b><small>דקות</small>` : `<b>${hm(d)}</b><small>שעות</small>`)(t.r ? Math.abs(t.r - now) : now - s)}</div>
+          <div class="dm"><span>${I.kid}<b>${t.kids ?? '?'}</b>ילדים</span><span>${I.users}<b>${t.staff ?? '?'}</b>צוות</span></div>
         </div>
-        <div class="tr2 ${isLate ? 'bad' : ''}">${isLate ? I.alert : I.clock}${t.r ? (isLate ? `${t.eta ? 'עברה שעת החזרה' : 'עבר זמן התזכורת'} (${hhmm(t.r)}). באיחור של ${ago(now - t.r)}` : `${t.eta ? 'חזרה משוערת' : 'תזכורת לגננת'} ב-${hhmm(t.r)}`) : 'בלי שעת חזרה'}</div>
+        ${t.r ? `<div class="pg"><i style="width:${p}%"></i></div>
+        <div class="pl"><span>יצאו <b>${hhmm(s)}</b></span><span>בחוץ ${hm(now - s)}</span><span>${t.eta ? 'חזרה' : 'תזכורת'} <b>${hhmm(t.r)}</b></span></div>` : `<div class="pl"><span>יצאו <b>${hhmm(s)}</b></span></div>`}
       </article>`;
     };
     const backRow = t => {
-      const miss = t.kids != null && t.back != null && t.back !== t.kids;
-      return `<div class="brow ${miss ? 'bad' : ''}">${avatar(t.by, 'xs')}<div class="bn"><b>${esc(t.by)}</b><span>${esc(t.dest)}</span></div>
-        <div class="bk ${miss ? 'bad' : ''}">${miss ? I.alert : I.check}${t.back ?? '?'}/${t.kids ?? '?'}</div><time>${hhmm(t.at)}</time></div>`;
+      const bad = t.kids != null && t.back != null && t.back !== t.kids;
+      return `<div class="fr ${bad ? 'bad' : ''}"><time>${hhmm(t.at)}</time><span class="fd">${bad ? I.alert : I.check}</span>
+        <div class="fn"><b>${esc(t.by)}</b><span>${esc(t.dest)}${t.start && t.at - t.start >= 60000 ? ` · ${dur(t.at - t.start)} בחוץ` : ''}</span></div>
+        <span class="fk">${t.back ?? '?'}<small>/${t.kids ?? '?'}</small></span></div>`;
     };
-    app.innerHTML = `
-      ${hero({ theme, kind: out.length ? 'trip' : 'done', sub: 'לוח מנהלת', body: `
-        <span class="pill"><span class="dot"></span>${err ? 'אין חיבור, מנסה שוב' : 'מתעדכן לבד כל 20 שניות'}</span>
-        <div class="dnum"><b>${big}</b><span>${label}</span></div>
-        <p>${out.length ? `${kids} ילדים ו-${staff} אנשי צוות בחוץ${late.length ? ` · <u>${late.length} באיחור</u>` : ''}` : st ? 'אין כרגע אף קבוצה בטיול' : ''}</p>` })}
-      <div class="body">
-        <section class="keep">
-          <div class="kh"><span class="ki">${I.hist}</span><div><b>מוצגות רק ${KEEP_H} השעות האחרונות</b><span>מ-${when(since())} ועד עכשיו</span></div></div>
-          <p>אין כאן היסטוריה. כל דיווח נמחק לבד אחרי ${KEEP_H} שעות. טיול שיצא לפני יותר מ-${KEEP_H} שעות ולא סומנה בו חזרה <b>לא יופיע כאן</b>. במקרה כזה בודקים בהודעות.</p>
-        </section>
-        ${!cfg.t ? `<section class="card">${head(I.alert, 'הלוח עוד לא מחובר', 'נכנסים להגדרות, לוחצים "יצירת קישור לגננות" ושולחים לגננות את הקישור החדש', 'o')}<button class="btn soft" id="toSetup">${I.gear}להגדרות</button></section>` : ''}
-        <h2 class="sec">${I.radar}בטיול עכשיו <span>${out.length}</span></h2>
-        ${out.length ? out.map(tripCard).join('') : `<div class="none">${st ? `${I.check}<b>כל הקבוצות בגן</b><span>כשגננת תסמן "יוצאים לטיול", היא תופיע כאן</span>` : `${I.refresh}<b>טוען…</b>`}</div>`}
-        <h2 class="sec">${I.check}חזרו מטיול <small>ב-${KEEP_H} השעות האחרונות</small> <span>${st?.back.length || 0}</span></h2>
-        ${st?.back.length ? `<section class="card list">${st.back.map(backRow).join('')}</section>` : `<div class="none sm">עוד לא חזרו קבוצות ב-${KEEP_H} השעות האחרונות</div>`}
-        <section class="card">
-          ${head(I.bell, 'התראה לטלפון בכל יציאה וחזרה', 'לא חובה. מתאים גם לקב"ט', 'v')}
-          <ol class="steps"><li>מתקינים את האפליקציה החינמית <b>ntfy</b> (<a href="https://apps.apple.com/app/ntfy/id1625396347" target="_blank" rel="noopener">אייפון</a> · <a href="https://play.google.com/store/apps/details?id=io.heckel.ntfy" target="_blank" rel="noopener">אנדרואיד</a>)</li><li>לוחצים <b>+</b> ומדביקים את שם הערוץ</li></ol>
-          <div class="share" dir="ltr">${esc((cfg.t || '') + '-a')}</div>
-          <button class="btn soft" id="topic" style="margin-top:10px">${I.copy}העתקת שם הערוץ</button>
-        </section>
-        <div class="foot">
-          <span class="upd">${last ? `עודכן ב-${new Date(last).toLocaleTimeString('he-IL', { hour12: false })}` : ''}</span>
-          <button class="link" id="refresh">${I.refresh}רענון עכשיו</button>
-          <button class="link" id="leave">חזרה לאפליקציה</button>
+    app.innerHTML = `<div class="dz">
+      <header class="dtop">
+        <span class="dlogo">${I.radar}</span>
+        <div class="dbr"><small>לוח מנהלת</small><b>${esc(cfg.gan || 'המעון')}</b></div>
+        <span class="live ${err ? 'off' : ''}"><i></i>${err ? 'אין חיבור' : 'חי'}</span>
+        <button class="dic" id="refresh" aria-label="רענון">${I.refresh}</button>
+      </header>
+      ${!cfg.t ? `<section class="dbox warn">${I.alert}<div><b>הלוח עוד לא מחובר</b><span>נכנסים להגדרות, לוחצים "יצירת קישור לגננות" ושולחים לגננות את הקישור החדש</span></div><button class="dbtn" id="toSetup">להגדרות</button></section>` : ''}
+      <section class="dhero ${theme}">
+        <div class="orb"><b>${st ? out.length : '…'}</b></div>
+        <div class="dh">
+          <h1>${!st ? 'טוען…' : !out.length ? 'כל הקבוצות בגן' : out.length === 1 ? 'קבוצה אחת בטיול' : `${out.length} קבוצות בטיול`}</h1>
+          <p>${!st ? '' : late.length ? late.map(t => `<b>${esc(t.by)}</b> באיחור של ${longAgo(now - t.r)}`).join('<br>') : out.length ? `${kids} ילדים ו-${staff} אנשי צוות מחוץ לגן` : 'אין כרגע אף קבוצה מחוץ לגן'}</p>
         </div>
-      </div>`;
-    $('#refresh').onclick = load;
+      </section>
+      <section class="kpis">
+        <div><b>${st ? out.length : '–'}</b><span>בטיול</span></div>
+        <div><b>${st ? kids : '–'}</b><span>ילדים בחוץ</span></div>
+        <div class="${late.length ? 'r' : ''}"><b>${st ? late.length : '–'}</b><span>באיחור</span></div>
+        <div><b>${st ? back.length : '–'}</b><span>חזרו</span></div>
+      </section>
+      <div class="dgrid"><div class="dcol">
+        <h2 class="dsec">בטיול עכשיו<span>${out.length}</span></h2>
+        ${out.length ? out.map(tripCard).join('') : `<div class="dempty">${st ? `<span>${I.check}</span><b>אין קבוצות בחוץ</b><small>כשגננת תלחץ "יוצאים לטיול" היא תופיע כאן מיד</small>` : `<span class="spin">${I.refresh}</span><b>טוען…</b>`}</div>`}
+        <h2 class="dsec">חזרו מטיול<span>${back.length}</span></h2>
+        ${back.length ? `<section class="dcard feed">${back.map(backRow).join('')}</section>` : `<div class="dempty sm"><small>עוד לא חזרו קבוצות ב-${KEEP_H} השעות האחרונות</small></div>`}
+      </div><div class="dcol">
+        <section class="win">
+          <div class="wh"><span class="wi">${I.hist}</span><div><small>חלון זמן</small><b>רק ${KEEP_H} השעות האחרונות</b></div><span class="wbadge">אין היסטוריה</span></div>
+          <div class="gantt">
+            <div class="gr ax"><span class="gn"></span><div class="gt">${ticks.join('')}<i class="nowl"></i></div></div>
+            ${rows || `<div class="gr"><span class="gn"></span><div class="gt nod">אין דיווחים ב-${KEEP_H} השעות האחרונות</div></div>`}
+            <div class="gr ends"><span class="gn"></span><div class="gt"><span>${when(from)} · לפני כן אין מידע</span><span>עכשיו</span></div></div>
+          </div>
+          <div class="lg"><span><i class="out"></i>בחוץ</span><span><i class="late"></i>באיחור</span><span><i class="back"></i>חזרו</span></div>
+          <ul class="wl">
+            <li>כל דיווח <b>נמחק לבד אחרי ${KEEP_H} שעות</b>. אין ארכיון ואין דוחות.</li>
+            <li>טיול שיצא לפני יותר מ-${KEEP_H} שעות ולא סומנה בו חזרה <b>לא יופיע כאן</b>. במקרה כזה בודקים בהודעות.</li>
+          </ul>
+        </section>
+        <details class="dcard bell" ${bellOpen ? 'open' : ''}>
+          <summary><span class="wi v">${I.bell}</span><div><b>התראה לטלפון בכל יציאה וחזרה</b><small>לא חובה · מתאים גם לקב"ט</small></div></summary>
+          <ol><li>מתקינים את האפליקציה החינמית <b>ntfy</b>: <a href="https://apps.apple.com/app/ntfy/id1625396347" target="_blank" rel="noopener">אייפון</a> · <a href="https://play.google.com/store/apps/details?id=io.heckel.ntfy" target="_blank" rel="noopener">אנדרואיד</a></li><li>לוחצים <b>+</b> ומדביקים את שם הערוץ</li></ol>
+          <div class="code" dir="ltr">${esc((cfg.t || '') + '-a')}</div>
+          <button class="dbtn" id="topic">${I.copy}העתקת שם הערוץ</button>
+        </details>
+      </div></div>
+      <footer class="dfoot"><span id="upd"></span><button id="leave">חזרה לאפליקציה</button></footer>
+    </div>`;
+    $('#refresh').onclick = () => { $('#refresh').classList.add('go'); load(); };
     $('#leave').onclick = () => { history.replaceState(null, '', location.pathname + '#c=' + b64e(cfg)); render(); };
     $('#topic').onclick = () => copyText((cfg.t || '') + '-a', 'שם הערוץ הועתק');
+    $('.bell').ontoggle = e => { bellOpen = e.target.open; };
     if ($('#toSetup')) $('#toSetup').onclick = () => render('setup');
+    upd();
   };
+  const upd = () => { const u = $('#upd'); if (u) u.textContent = err ? 'אין חיבור. מנסה שוב כל 20 שניות' : last ? `עודכן לפני ${Math.round((Date.now() - last) / 1000)} שניות · מתעדכן לבד` : ''; };
   async function load() {
     if (!cfg.t) { st = { out: [], back: [] }; return draw(); }
     try {
@@ -709,7 +754,7 @@ function dashScreen() {
   }
   draw(); load();
   render.poll = setInterval(() => { if (!document.hidden) load(); }, 20000);
-  render.tick = setInterval(() => app.querySelectorAll('[data-since]').forEach(x => x.textContent = ago(Date.now() - +x.dataset.since)), 15000);
+  render.tick = setInterval(upd, 1000);
   dashScreen.load = load;
 }
 
