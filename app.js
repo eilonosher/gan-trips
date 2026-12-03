@@ -232,6 +232,18 @@ function render(force) {
 }
 
 const REMIND = [[60, 'שעה'], [90, 'שעה וחצי'], [120, 'שעתיים'], [180, '3 שעות'], [240, '4 שעות']];
+function bindPaste() {
+  if (!$('#paste')) return;
+  const go = () => {
+    const v = $('#paste').value.trim(), m = v.match(/[#&]c=([A-Za-z0-9_-]+)/);
+    let c = null; try { c = m && cleanConfig(b64d(m[1])); } catch { /* bad */ }
+    if (!c) return toast('זה לא הקישור של האפליקציה, או שחסר בו חלק');
+    cfg = c; LS.set('cfg', c); badLink = false;
+    history.replaceState(null, '', location.pathname + '#c=' + b64e(c)); render();
+  };
+  $('#pasteOk').onclick = go;
+  $('#paste').onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); go(); } };
+}
 function lockScreen(pasteCard) {
   app.innerHTML = `
     ${hero({ kind: 'setup', sub: 'הגדרות המעון', body: `<h1>כניסת מנהלת</h1><p>ההגדרות פתוחות רק למי שיש לה את קוד המנהלת.</p>` })}
@@ -252,6 +264,7 @@ function lockScreen(pasteCard) {
     session.set(); render('setup');
   };
   $('#unlock').onclick = go;
+  bindPaste();
   $('#pin').onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); go(); } };
   if (cfg) $('#back').onclick = () => { history.replaceState(null, '', location.pathname + '#c=' + b64e(cfg)); render(); };
 }
@@ -315,17 +328,7 @@ function setupScreen() {
   };
   app.querySelectorAll('[data-r]').forEach(b => b.onclick = () => { remind = +b.dataset.r; $('#remind').value = remind; drawSeg(); });
   if (cfg) $('#back').onclick = () => { history.replaceState(null, '', location.pathname + '#c=' + b64e(cfg)); render(); };
-  if ($('#paste')) {
-    const go = () => {
-      const v = $('#paste').value.trim(), m = v.match(/[#&]c=([A-Za-z0-9_-]+)/);
-      let c = null; try { c = m && cleanConfig(b64d(m[1])); } catch { /* bad */ }
-      if (!c) return toast('זה לא הקישור של האפליקציה, או שחסר בו חלק');
-      cfg = c; LS.set('cfg', c); badLink = false;
-      history.replaceState(null, '', location.pathname + '#c=' + b64e(c)); render();
-    };
-    $('#pasteOk').onclick = go;
-    $('#paste').onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); go(); } };
-  }
+  bindPaste();
   $('#save').onclick = async () => {
     addNames();
     const np = $('#newPin').value.trim();
