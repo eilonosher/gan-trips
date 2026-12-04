@@ -227,3 +227,14 @@ input[type=time]::-webkit-calendar-picker-indicator{display:none}
 .rr time{font-size:16px;font-weight:700;color:#47466e}
 .fine{margin:18px 4px 0;font-size:14px;line-height:1.6;color:var(--muted)}
 .dbf{display:flex;align-items:center;justify-content:space-between;margin-top:14px;font-size:13.5px;color:var(--muted)}
+.seg.quick{gap:6px;margin-top:8px}
+.seg.quick button{padding:8px 13px;font-size:14px}
+.seg.quick button.on{background:linear-gradient(145deg,var(--v),var(--v2));box-shadow:0 6px 14px -6px rgba(106,92,255,.6)}
+.field .seg.quick+.inp{margin-top:8px}
+.since{margin-top:12px;font-size:15px;opacity:.92}
+.since .timer{font-size:17px;font-weight:800;display:inline-block}
+.btn.ok.warnb{background:linear-gradient(145deg,#fb7185,#e11d48);box-shadow:0 16px 30px -10px rgba(225,29,72,.7)}
+#miss{color:#be123c;font-weight:700;margin-top:8px;min-height:0}
+#miss:empty{display:none}
+.hero.k-home .scene,.hero.k-trip .scene{height:78px}
+.hero.k-home .htext{padding-top:14px}

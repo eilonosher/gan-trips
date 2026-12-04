@@ -220,7 +220,7 @@ function scene(kind) {
 }
 
 const hero = ({ theme = 'sky', kind = 'home', sub, user, body = '' }) => `
-  <header class="hero ${theme}" id="hero">
+  <header class="hero ${theme} k-${kind}" id="hero">
     <div class="bar">
       <div class="logo">${I.bus}</div>
       <div class="bt"><b>${esc(cfg?.gan || 'יוצאים לטיול')}</b><span>${esc(sub || 'דיווח יציאה וחזרה מטיול')}</span></div>
@@ -470,22 +470,33 @@ function homeScreen() {
   const h = new Date().getHours();
   const greet = h < 12 ? 'בוקר טוב' : h < 17 ? 'צהריים טובים' : 'ערב טוב';
   app.innerHTML = `
-    ${hero({ kind: 'home', user: me(), body: `<p class="pre">${greet},</p><h1>${esc(me())}</h1><p>יוצאים לטיול? ממלאים פרטים ולוחצים על הכפתור</p>` })}
+    ${hero({ kind: 'home', user: me(), body: `<p class="pre">${greet},</p><h1>${esc(me())}</h1>` })}
     <div class="body">
       <section class="card">
-        <div class="field"><div class="lbl">לאן יוצאים?</div>${inp(I.pin, `<input id="dest" placeholder="למשל: הגינה הציבורית" value="${esc(last.dest || '')}">`)}</div>
+        <div class="field"><div class="lbl">לאן יוצאים?</div>${inp(I.pin, `<input id="dest" placeholder="למשל: הגינה הציבורית" value="${esc(last.dest || '')}">`)}
+          ${dests().length ? `<div class="seg quick" id="dests">${dests().map(d => `<button type="button" data-dest="${esc(d)}"${d === last.dest ? ' class="on"' : ''}>${esc(d)}</button>`).join('')}</div>` : ''}</div>
         <div class="grid2">
           ${stepper('kids', last.kids || '', `<span class="tag p">${I.kid}</span>ילדים`)}
           ${stepper('staff', last.staff || '', `<span class="tag v">${I.users}</span>אנשי צוות`)}
         </div>
-        <div class="field"><div class="lbl">שעת חזרה משוערת <small>לא חובה</small></div>${inp(I.clock, '<input id="eta" type="text" inputmode="numeric" maxlength="5" dir="ltr" autocomplete="off" placeholder="15:30">')}</div>
+        <div class="field"><div class="lbl">חוזרים בעוד… <small>לא חובה</small></div>
+          <div class="seg quick" id="etas">${[60, 120, 180].map(m => `<button type="button" data-in="${m}">${m === 60 ? 'שעה' : m === 120 ? 'שעתיים' : '3 שעות'}</button>`).join('')}</div>
+          ${inp(I.clock, '<input id="eta" type="text" inputmode="numeric" maxlength="5" dir="ltr" autocomplete="off" placeholder="או שעה מדויקת, למשל 15:30">')}</div>
       </section>
       <div class="foot"><button class="link" id="switch">${I.swap}לא ${esc(me())}? החלפת גננת</button></div>
     </div>
     <div class="dock"><button class="btn big go" id="go"><span class="bi">${I.bus}</span>יוצאים לטיול</button></div>`;
   bindSteppers();
   $('#switch').onclick = () => { setMe(null); render(); };
+  const pick = (box, b) => { box.querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b)); };
+  app.querySelectorAll('[data-dest]').forEach(b => b.onclick = () => { $('#dest').value = b.dataset.dest; pick($('#dests'), b); });
+  $('#dest').oninput = () => $('#dests') && pick($('#dests'), [...$('#dests').children].find(b => b.dataset.dest === $('#dest').value.trim()));
+  app.querySelectorAll('[data-in]').forEach(b => b.onclick = () => {
+    const d = new Date(Date.now() + +b.dataset.in * 60000); d.setMinutes(Math.ceil(d.getMinutes() / 5) * 5, 0, 0);
+    $('#eta').value = hhmm(d); pick($('#etas'), b);
+  });
   $('#eta').oninput = e => {
+    pick($('#etas'), null);
     let v = e.target.value.replace(/[^\d:]/g, '');
     if (!v.includes(':') && v.length > 2) v = v.length === 3 && +v[0] > 2 ? v[0] + ':' + v.slice(1) : v.slice(0, 2) + ':' + v.slice(2, 4);
     e.target.value = v.slice(0, 5);
@@ -510,6 +521,7 @@ function homeScreen() {
     }
     const t = { start: Date.now(), dest, kids, staff, eta, by: me() };
     LS.set('last', { dest, kids, staff });
+    LS.set('dests', [dest, ...dests().filter(d => d !== dest)].slice(0, 4));
     LS.set('trip', t);
     LS.set('showDone', null);
     report('out', t);
@@ -518,44 +530,46 @@ function homeScreen() {
   };
 }
 
+const dests = () => (LS.get('dests') || []).filter(d => typeof d === 'string' && d).slice(0, 4);
 const MAX_COUNT = 300;
 // '' -> 0, anything that is not a whole number -> NaN
 const count = v => { v = String(v).trim(); return v === '' ? 0 : /^\d+$/.test(v) ? +v : NaN; };
 
-const RING = 2 * Math.PI * 84;
 function tripScreen() {
   const t = getTrip();
   app.innerHTML = `
     ${hero({ theme: 'sun', kind: 'trip', user: t.by, body: `
       <span class="pill"><span class="dot"></span>בטיול עכשיו</span>
       <h1 class="dest">${esc(t.dest)}</h1>
-      <div class="ring"><svg viewBox="0 0 200 200"><circle cx="100" cy="100" r="84" class="tr"/><circle cx="100" cy="100" r="84" class="pr" id="prog" stroke-dasharray="${RING}" stroke-dashoffset="${RING}"/></svg>
-        <div class="rc"><span>זמן בטיול</span><div class="timer" id="timer">${clock(Date.now() - t.start)}</div><span>תזכורת ב-${when(remindAt(t))}</span></div></div>
       <div class="stats">
         <div class="stat"><b>${t.kids}</b><span>ילדים</span></div>
-        <div class="stat"><b>${t.staff}</b><span>צוות</span></div>
-        <div class="stat"><b>${when(t.start)}</b><span>יציאה</span></div>
+        <div class="stat"><b>${when(t.start)}</b><span>יצאתם</span></div>
+        <div class="stat"><b>${when(remindAt(t), t.start)}</b><span>${t.eta ? 'חוזרים' : 'תזכורת'}</span></div>
       </div>
+      <p class="since">בטיול כבר <b class="timer" id="timer">${clock(Date.now() - t.start)}</b></p>
       <div id="late"></div>` })}
     <div class="body">
-      <section class="card remind">
-        ${head(I.bell, `תזכורת לעדכן חזרה: ${when(remindAt(t))}`, 'כדי שהתזכורת תקפוץ גם כשהאפליקציה סגורה, מוסיפים אותה ליומן', 'o')}
-        <button class="btn soft" id="cal">${I.cal}הוספת תזכורת ליומן</button>
-      </section>
-      <section class="card">${stepper('kidsBack', t.kids, `<span class="tag g">${I.kid}</span>כמה ילדים חזרו?`)}</section>
+      <section class="card">${stepper('kidsBack', t.kids, `<span class="tag g">${I.kid}</span>כשחוזרים: כמה ילדים חזרו?`)}<p class="hint" id="miss"></p></section>
       <div class="foot">
-        <button class="link" id="resend">${I.wa}שליחה חוזרת של הודעת היציאה</button>
-        <button class="link" id="copyMsg">${I.copy}העתקת הודעת היציאה</button>
-        <button class="link" id="cancel">ביטול הטיול בלי לשלוח הודעה</button>
+        <button class="link" id="cal">${I.bell}תזכורת ביומן ל-${when(remindAt(t))}</button>
+        <button class="link" id="resend">${I.wa}ההודעה לא נשלחה? שליחה שוב</button>
+        <button class="link" id="cancel">ביטול הטיול</button>
       </div>
     </div>
-    <div class="dock"><button class="btn big ok" id="back"><span class="bi">${I.check}</span>חזרנו לגן</button></div>`;
+    <div class="dock"><button class="btn big ok" id="back"><span class="bi">${I.check}</span><span id="backL">חזרנו לגן</span></button></div>`;
   bindSteppers();
+  const backLabel = () => {
+    const n = count($('#kidsBack').value), miss = n >= 0 && n < t.kids;
+    $('#backL').textContent = n === t.kids ? `חזרנו לגן, כל ${t.kids} הילדים` : n >= 0 && String($('#kidsBack').value).trim() !== '' ? `חזרנו לגן עם ${n} ילדים` : 'חזרנו לגן';
+    $('#back').classList.toggle('warnb', miss);
+    $('#miss').textContent = miss ? `יצאו ${t.kids}. חסרים ${t.kids - n}` : '';
+  };
+  backLabel();
+  $('#kidsBack').addEventListener('input', backLabel);
+  app.querySelectorAll('[data-step="kidsBack"]').forEach(b => b.addEventListener('click', backLabel));
   const tick = () => {
     const now = Date.now();
     $('#timer').textContent = clock(now - t.start);
-    const frac = Math.min(1, (now - t.start) / Math.max(1, remindAt(t) - t.start));
-    $('#prog').style.strokeDashoffset = RING * (1 - frac);
     const late = now > remindAt(t);
     $('#hero').classList.toggle('late', late);
     $('#late').innerHTML = late ? `<div class="warn">${I.alert}<span>${t.eta ? 'עברה שעת החזרה המשוערת' : 'הגיע הזמן לעדכן על חזרה'}. חזרתם? לסמן למטה</span></div>` : '';
@@ -583,7 +597,6 @@ function tripScreen() {
     sendWhatsApp(msg);
   };
   $('#resend').onclick = () => sendWhatsApp(outMsg(t));
-  $('#copyMsg').onclick = () => copyText(outMsg(t).replace(/\*/g, ''), 'ההודעה הועתקה. אפשר להדביק אותה בכל אפליקציה');
   $('#cancel').onclick = () => { if (confirm('לבטל את הטיול בלי לשלוח הודעה?')) { report('cancel', t); LS.set('trip', null); render('home'); } };
 }
 
@@ -603,13 +616,11 @@ function doneScreen() {
         <div><span>ילדים</span><b>${d.back ?? ''}${d.kids != null ? ` / ${d.kids}` : ''}</b></div>
         <div><span>משך</span><b>${d.took ? dur(d.took) : ''}</b></div>
       </section>
-      ${d.msg ? `<section class="card">${head(I.wa, 'ההודעה שנשלחה', 'אם לא נשלחה, אפשר לשלוח שוב', 'g')}<div class="msg">${esc(d.msg).replace(/\*/g, '')}</div></section>` : ''}
-      <div class="foot"><button class="link" id="resend">${I.wa}שליחה חוזרת של הודעת החזרה</button>${d.msg ? `<button class="link" id="copyMsg">${I.copy}העתקת ההודעה</button>` : ''}</div>
+      <div class="foot"><button class="link" id="resend">${I.wa}ההודעה לא נשלחה? שליחה שוב</button></div>
     </div>
     <div class="dock"><button class="btn big go" id="new"><span class="bi">${I.bus}</span>טיול חדש</button></div>`;
   $('#new').onclick = () => { LS.set('showDone', null); render(); };
   $('#resend').onclick = () => d.msg && sendWhatsApp(d.msg);
-  if (d.msg) $('#copyMsg').onclick = () => copyText(d.msg.replace(/\*/g, ''), 'ההודעה הועתקה. אפשר להדביק אותה בכל אפליקציה');
 }
 
 function openDash() {
