@@ -123,9 +123,11 @@ test('return with a missing child is flagged; the group leaves the "out" list', 
   await t.fill('#kidsBack', '11'); await t.tap('#back');
   await t.waitForURL(/whatsapp|wa\.me/);
   const evs = await waitFor(async () => { const e = await serverEvents(topic); return e.length === 2 ? e : null; }, 'out + back', 60000, 5000, async () => ({ server: (await serverEvents(topic)).map(e => e.k), outbox: await ls(t, 'outbox') }));
-  assert.deepEqual(evs.map(e => e.k), ['out', 'back']);
-  assert.equal(evs[1].back, 11); assert.equal(evs[1].kids, 12);
-  assert.equal(evs[0].id, evs[1].id, 'same trip id');
+  // A report cut off by leaving for WhatsApp is resent later, so "back" may reach the server first; the board orders them itself.
+  const byK = Object.fromEntries(evs.map(e => [e.k, e]));
+  assert.deepEqual(Object.keys(byK).sort(), ['back', 'out']);
+  assert.equal(byK.back.back, 11); assert.equal(byK.back.kids, 12);
+  assert.equal(byK.out.id, byK.back.id, 'same trip id');
   const m = await board(link);
   await refreshUntil(m, async () => (await m.locator('.rr').count()) === 1, 'returned row');
   assert.equal(await m.locator('.gc').count(), 0);
@@ -218,7 +220,7 @@ test('junk on the channel and other gans\' reports are ignored', async () => {
   assert.ok((await ntfy(NTFY + a.topic, { method: 'POST', body: '{"v":2,"k":"out","id":"x","by":"<img src=x onerror=alert(1)>"}' })).ok);
   assert.ok((await ntfy(NTFY + a.topic, { method: 'POST', body: JSON.stringify({ v: 1, k: 'out', id: 'xss', by: '<b>x</b>', dest: '<img src=x onerror="window.pwned=1">', kids: 3, staff: 1, start: Date.now(), at: Date.now() }) })).ok);
   await goOut(b.link, 'שושנה');
-  await waitFor(async () => (await serverEvents(b.topic)).length === 1, 'other gan event');
+  await waitFor(async () => (await serverEvents(b.topic)).length === 1, 'other gan event', 150000, 5000);
   const before = errors.length;
   const m = await board(a.link);
   await refreshUntil(m, async () => (await m.locator('.gc').count()) === 1, 'only the valid event');

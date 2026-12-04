@@ -1,0 +1,270 @@
+// Fast offline tests of every teacher and manager screen. The relay (ntfy.sh) and WhatsApp are mocked,
+// so these run anywhere in about a minute. Real-server tests are in board.test.js (npm run test:live).
+const { test, before, after } = require('node:test');
+const assert = require('node:assert/strict');
+const { spawn } = require('node:child_process');
+const path = require('node:path');
+const fs = require('node:fs');
+const { chromium, devices } = require('playwright-core');
+
+const ROOT = path.join(__dirname, '..');
+const PORT = 6000 + Math.floor(Math.random() * 800);
+const BASE = `http://127.0.0.1:${PORT}/`;
+const CHROME = process.env.CHROME || ['/home/ubuntu/.local/bin/google-chrome', '/usr/bin/google-chrome', '/usr/bin/chromium'].find(p => fs.existsSync(p));
+const TOPIC = 'ganuitest' + Math.random().toString(36).slice(2, 12).padEnd(10, 'x') + 'abcde';
+const CFG = { gan: 'גן הצב', phone: '0501234567', remind: 120, teachers: ['רינה', 'דנה'], ch: '', t: TOPIC, u: 1, p: '' };
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+let server, browser;
+const errors = [];
+
+before(async () => {
+  server = spawn('python3', ['-m', 'http.server', String(PORT), '--bind', '127.0.0.1', '--directory', ROOT], { stdio: 'ignore' });
+  for (let i = 0; i < 50; i++) { try { if ((await fetch(BASE)).ok) break; } catch {} await sleep(100); }
+  browser = await chromium.launch({ executablePath: CHROME, args: ['--no-sandbox'] });
+});
+after(async () => { await browser?.close(); server?.kill(); });
+
+// A phone with a fake relay that records every request; `down` makes it fail like a lost connection.
+async function phone({ device = 'iPhone 13', cfg = CFG } = {}) {
+  const ctx = await browser.newContext({ ...devices[device], serviceWorkers: 'block' });
+  const net = { reqs: [], down: false, sent: [] };
+  await ctx.route(/ntfy\.sh/, async r => {
+    const q = r.request();
+    if (net.down) return r.abort('internetdisconnected');
+    net.reqs.push({ method: q.method(), url: q.url(), body: q.postData() });
+    await r.fulfill({ status: 200, body: '', headers: { 'access-control-allow-origin': '*' } });
+  });
+  await ctx.route(/wa\.me|whatsapp/, r => { net.sent.push(r.request().url()); return r.fulfill({ body: 'whatsapp', contentType: 'text/html' }); });
+  const p = await ctx.newPage();
+  p.on('dialog', d => d.accept());
+  p.on('pageerror', e => errors.push(e.message));
+  await p.goto(BASE);
+  const link = await p.evaluate(c => linkFor(c), cfg);
+  await p.goto(link);
+  return Object.assign(p, { net, link });
+}
+const ls = (p, k) => p.evaluate(k => JSON.parse(localStorage.getItem(k)), k);
+const toastIs = async (p, text) => { await p.waitForFunction(t => !document.querySelector('#toast').hidden && document.querySelector('#toast').textContent === t, text); };
+const posts = (p, f = () => true) => p.net.reqs.filter(r => r.method === 'POST').map(r => ({ url: r.url, ...JSON.parse(r.body) })).filter(f);
+const dels = p => p.net.reqs.filter(r => r.method === 'DELETE').map(r => r.url);
+// A request cut off by leaving for WhatsApp is retried after the app's 15 s recheck, hence the 25 s default.
+async function until(fn, what, ms = 25000, info) { const end = Date.now() + ms; while (Date.now() < end) { const v = await fn(); if (v) return v; await sleep(150); } assert.fail('timed out: ' + what + (info ? ' | ' + JSON.stringify(await info()) : '')); }
+async function out(p, { name = 'רינה', dest = 'הספרייה', kids = 12, staff = 2, eta } = {}) {
+  if (await p.locator('.name').count()) await p.locator('.name', { hasText: name }).tap();
+  await p.fill('#dest', dest); await p.fill('#kids', String(kids)); await p.fill('#staff', String(staff));
+  if (eta) await p.fill('#eta', eta);
+  await p.tap('#go');
+  await p.waitForURL(/wa\.me/);
+  await p.goto(p.link);
+  await p.waitForSelector('#back');
+}
+
+test('the form explains every missing or wrong field and does not leave', async () => {
+  const p = await phone();
+  await p.locator('.name', { hasText: 'רינה' }).tap();
+  await p.fill('#dest', ''); await p.tap('#go'); await toastIs(p, 'לאן יוצאים?');
+  await p.fill('#dest', 'הגינה'); await p.fill('#kids', '0'); await p.tap('#go'); await toastIs(p, 'כמה ילדים יוצאים?');
+  await p.fill('#kids', '400'); await p.tap('#go'); await toastIs(p, 'מספר הילדים גדול מדי');
+  await p.fill('#kids', '10'); await p.fill('#staff', '0'); await p.tap('#go'); await toastIs(p, 'כמה אנשי צוות?');
+  await p.fill('#staff', '2'); await p.fill('#eta', '25:99'); await p.tap('#go'); await toastIs(p, 'שעת החזרה צריכה להיות כמו 15:30');
+  assert.equal(await ls(p, 'trip'), null);
+  assert.equal(p.net.sent.length, 0);
+  await p.context().close();
+});
+
+test('steppers, return-time chips and the time box work by tap', async () => {
+  const p = await phone();
+  await p.locator('.name', { hasText: 'רינה' }).tap();
+  await p.fill('#kids', '5');
+  await p.tap('[data-step="kids"][data-d="1"]'); await p.tap('[data-step="kids"][data-d="1"]'); await p.tap('[data-step="kids"][data-d="-1"]');
+  assert.equal(await p.inputValue('#kids'), '6');
+  await p.fill('#staff', '0'); await p.tap('[data-step="staff"][data-d="-1"]');
+  assert.equal(await p.inputValue('#staff'), '0', 'never below zero');
+  await p.tap('[data-in="120"]');
+  const eta = await p.inputValue('#eta');
+  const want = await p.evaluate(() => { const d = new Date(Date.now() + 120 * 60000); d.setMinutes(Math.ceil(d.getMinutes() / 5) * 5, 0, 0); return hhmm(d); });
+  assert.equal(eta, want);
+  assert.equal(await p.getAttribute('[data-in="120"]', 'aria-pressed'), 'true');
+  await p.fill('#eta', ''); await p.type('#eta', '1530');
+  assert.equal(await p.inputValue('#eta'), '15:30', 'typed digits get a colon');
+  assert.equal(await p.getAttribute('[data-in="120"]', 'aria-pressed'), 'false', 'typing clears the chip');
+  await p.context().close();
+});
+
+test('going out: WhatsApp message, one report, both late alerts scheduled', async () => {
+  const p = await phone();
+  await out(p, { dest: 'הספרייה', kids: 14, staff: 2, eta: '23:59' });
+  const wa = decodeURIComponent(p.net.sent[0]);
+  assert.match(wa, /wa\.me\/972501234567/);
+  for (const s of ['יציאה לטיול', 'גן: גן הצב', 'גננת: רינה', 'יעד: הספרייה', 'ילדים: 14', 'אנשי צוות: 2', 'חזרה משוערת: 23:59']) assert.ok(wa.includes(s), s);
+  const reports = await until(() => { const r = posts(p, x => x.url.endsWith('/' + TOPIC)); return r.length ? r : null; }, 'report');
+  assert.equal(reports.length, 1);
+  const alerts = await until(() => { const a = posts(p, x => x.sequence_id); return a.length === 2 ? a : null; }, 'alerts');
+  const [mine, boss] = [alerts.find(a => a.topic !== TOPIC + 'm'), alerts.find(a => a.topic === TOPIC + 'm')];
+  assert.ok(mine.topic.startsWith(TOPIC + 'g'));
+  assert.equal(mine.title, 'עבר זמן החזרה מהטיול');
+  assert.equal(boss.title, 'רינה עוד לא חזרה מהטיול');
+  assert.equal(+boss.delay - +mine.delay, 15 * 60, 'manager 15 minutes after the teacher');
+  assert.match(boss.click, /&dash$/);
+  assert.equal(await p.textContent('.htext h1.dest'), 'הספרייה');
+  assert.match(await p.textContent('#backL'), /כל 14 הילדים/);
+  await p.reload();
+  assert.equal(await p.textContent('.htext h1.dest'), 'הספרייה', 'trip survives a reload');
+  await p.context().close();
+});
+
+test('back with everyone: one tap, WhatsApp, alerts cancelled, no missing-child alert', async () => {
+  const p = await phone();
+  await out(p, { kids: 9 });
+  await p.tap('#back');
+  await p.waitForURL(/wa\.me/);
+  const wa = decodeURIComponent(p.net.sent.at(-1));
+  assert.match(wa, /חזרנו מהטיול/); assert.match(wa, /ילדים שחזרו: 9 מתוך 9/); assert.doesNotMatch(wa, /שימו לב/);
+  await p.goto(p.link);
+  await until(async () => dels(p).length === 2, 'two cancels');
+  const scheduled = posts(p, x => x.delay).map(a => 'https://ntfy.sh/' + a.topic + '/' + a.sequence_id).sort();
+  assert.deepEqual(dels(p).sort(), scheduled, 'each cancel names the alert that was scheduled');
+  assert.equal(posts(p, x => x.title?.includes('פחות ילדים')).length, 0);
+  assert.match(await p.textContent('h1'), /חזרתם בשלום/);
+  await p.tap('#new');
+  assert.ok(await p.locator('#dests [data-dest="הספרייה"]').count(), 'recent place offered next time');
+  await p.context().close();
+});
+
+test('back with a child missing: red button, warning in the message, manager alerted now', async () => {
+  const p = await phone();
+  await out(p, { kids: 12 });
+  await p.fill('#kidsBack', '10');
+  await p.dispatchEvent('#kidsBack', 'input');
+  assert.match(await p.textContent('#backL'), /עם 10 ילדים/);
+  assert.match(await p.textContent('#miss'), /חסרים 2/);
+  assert.ok(await p.locator('#back.warnb').count());
+  await p.tap('[data-step="kidsBack"][data-d="1"]');
+  assert.match(await p.textContent('#miss'), /חסרים 1/, 'stepper updates the warning');
+  await p.tap('[data-step="kidsBack"][data-d="-1"]');
+  await p.tap('#back');
+  await p.waitForURL(/wa\.me/);
+  assert.match(decodeURIComponent(p.net.sent.at(-1)), /יצאו 12 ילדים וחזרו 10/);
+  await p.goto(p.link);
+  const now = await until(() => posts(p, x => x.title === 'רינה חזרה עם פחות ילדים')[0], 'missing alert');
+  assert.equal(now.topic, TOPIC + 'm'); assert.equal(now.delay, undefined, 'sent now');
+  assert.ok(await p.locator('.hero.red').count());
+  await p.context().close();
+});
+
+test('cancel: no WhatsApp, alerts cancelled, back to the form', async () => {
+  const p = await phone();
+  await out(p);
+  const before = p.net.sent.length;
+  await p.tap('#cancel');
+  await p.waitForSelector('#go');
+  assert.equal(p.net.sent.length, before);
+  await until(async () => dels(p).length === 2, 'two cancels');
+  assert.equal(await ls(p, 'trip'), null);
+  await p.context().close();
+});
+
+test('no connection: alerts wait; a trip that ends offline never schedules them', async () => {
+  const p = await phone();
+  p.net.down = true;
+  await out(p);
+  await p.tap('#back'); await p.waitForURL(/wa\.me/); await p.goto(p.link);
+  const q = await ls(p, 'alerts');
+  assert.ok(q.every(a => a.del), 'pending alerts replaced by their cancels: ' + JSON.stringify(q));
+  p.net.down = false;
+  await p.evaluate(() => { localStorage.setItem('alerts', JSON.stringify(JSON.parse(localStorage.getItem('alerts')).map(a => ({ ...a, tried: 0 })))); flushAlerts(); });
+  await until(async () => !(await ls(p, 'alerts'))?.length, 'queue empties', 25000, async () => ({ q: await ls(p, 'alerts'), reqs: p.net.reqs }));
+  assert.equal(posts(p, x => x.sequence_id && x.delay).length, 0, 'no late alert was ever scheduled');
+  assert.equal(dels(p).length, 2);
+  await p.context().close();
+});
+
+test('alerts sheet: Android opens the ntfy app on the teacher\'s channel, iPhone copies it', async () => {
+  const a = await phone({ device: 'Pixel 7' });
+  await a.locator('.name', { hasText: 'דנה' }).tap();
+  await a.tap('#alerts');
+  const href = await a.getAttribute('#sub', 'href');
+  const topic = await a.evaluate(() => alertTopic('דנה'));
+  assert.equal(href.split('?')[0], 'ntfy://ntfy.sh/' + topic);
+  assert.match(await a.getAttribute('#store', 'href'), /play\.google\.com.*io\.heckel\.ntfy/);
+  await a.evaluate(() => { const s = document.querySelector('#sub'); s.addEventListener('click', e => e.preventDefault()); s.click(); });
+  assert.match(await a.textContent('#alerts'), /מופעלות/, 'button says it right away');
+  await a.reload();
+  assert.match(await a.textContent('#alerts'), /מופעלות/, 'and remembers it');
+  await a.context().close();
+  const i = await phone({ device: 'iPhone 13' });
+  await i.locator('.name', { hasText: 'דנה' }).tap();
+  await i.tap('#alerts');
+  assert.match(await i.getAttribute('#store', 'href'), /apps\.apple\.com/);
+  assert.equal(await i.textContent('#sub'), 'העתקת שם הערוץ');
+  await i.context().grantPermissions(['clipboard-read', 'clipboard-write']).catch(() => {});
+  await i.tap('#sub');
+  await toastIs(i, 'הועתק. עכשיו מדביקים ב-ntfy');
+  await i.keyboard.press('Escape');
+  await i.waitForSelector('.sheet', { state: 'detached' });
+  await i.context().close();
+});
+
+test('manager board offers alerts on the manager channel', async () => {
+  const p = await phone();
+  await p.goto(p.link + '&dash');
+  await p.fill('#pin', '916839'); await p.tap('#unlock');
+  await p.waitForSelector('.db #alerts');
+  await p.tap('#alerts');
+  const want = 'ntfy://ntfy.sh/' + TOPIC + 'm';
+  const i = await phone({ device: 'Pixel 7' });
+  await i.goto(i.link + '&dash'); await i.fill('#pin', '916839'); await i.tap('#unlock'); await i.tap('#alerts');
+  assert.equal((await i.getAttribute('#sub', 'href')).split('?')[0], want);
+  await p.context().close(); await i.context().close();
+});
+
+test('SMS mode opens the SMS app with the message instead of WhatsApp', async () => {
+  const p = await phone({ cfg: { ...CFG, ch: 'sms' } });
+  await p.locator('.name', { hasText: 'רינה' }).tap();
+  const sms = new Promise(res => p.on('request', r => r.url().startsWith('sms:') && res(r.url())));
+  await p.fill('#dest', 'הגן'); await p.fill('#kids', '5'); await p.fill('#staff', '1');
+  await p.tap('#go');
+  const url = await Promise.race([sms, sleep(3000).then(() => null)]);
+  if (url) assert.match(decodeURIComponent(url), /^sms:\+972501234567\?&body=.*יציאה לטיול/s);
+  assert.equal(p.net.sent.length, 0, 'no WhatsApp');
+  assert.ok(await ls(p, 'trip'));
+  await p.context().close();
+});
+
+test('accessible: labels, names, live messages, no zoom lock, decorative icons hidden', async () => {
+  for (const screen of ['pick', 'home', 'trip']) {
+    const p = await phone();
+    if (screen !== 'pick') await p.locator('.name', { hasText: 'רינה' }).tap();
+    if (screen === 'trip') await out(p);
+    const r = await p.evaluate(() => ({
+      lang: document.documentElement.lang, dir: document.documentElement.dir,
+      viewport: document.querySelector('meta[name=viewport]').content,
+      unlabeled: [...document.querySelectorAll('input')].filter(i => !i.labels?.length && !i.getAttribute('aria-label')).map(i => i.id),
+      nameless: [...document.querySelectorAll('button,a')].filter(b => !(b.textContent.trim() || b.getAttribute('aria-label'))).map(b => b.outerHTML.slice(0, 80)),
+      loudSvg: document.querySelectorAll('svg:not([aria-hidden="true"])').length,
+      toast: document.querySelector('#toast').getAttribute('role'),
+      small: [...document.querySelectorAll('button')].filter(b => { const x = b.getBoundingClientRect(); return x.width && x.height < 24; }).map(b => b.id || b.textContent.trim()),
+    }));
+    assert.equal(r.lang, 'he'); assert.equal(r.dir, 'rtl');
+    assert.doesNotMatch(r.viewport, /user-scalable=no|maximum-scale=1\b/);
+    assert.deepEqual(r.unlabeled, [], screen + ' inputs without a label');
+    assert.deepEqual(r.nameless, [], screen + ' controls without a name');
+    assert.equal(r.loudSvg, 0, screen + ' icons read aloud');
+    assert.equal(r.toast, 'status');
+    assert.deepEqual(r.small, [], screen + ' tap targets under 24px');
+    await p.context().close();
+  }
+});
+
+test('opened in the browser, the teacher is told how to add it to the home screen', async () => {
+  const i = await phone({ device: 'iPhone 13' });
+  await i.locator('.name', { hasText: 'רינה' }).tap();
+  assert.match(await i.textContent('.inst'), /Safari.*הוספה למסך הבית/);
+  await i.context().close();
+  const a = await phone({ device: 'Pixel 7' });
+  await a.locator('.name', { hasText: 'רינה' }).tap();
+  assert.match(await a.textContent('.inst'), /התקנה/);
+  await a.context().close();
+});
+
+test('no page errors in any test', () => assert.deepEqual(errors, []));

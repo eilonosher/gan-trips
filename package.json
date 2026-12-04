@@ -2,7 +2,9 @@
   "name": "gan-trips",
   "private": true,
   "scripts": {
-    "test": "node --test --test-concurrency=1 tests/"
+    "test": "node --test --test-concurrency=1 tests/ui.test.js",
+    "test:live": "node --test --test-concurrency=1 tests/board.test.js",
+    "test:all": "npm test && npm run test:live"
   },
   "devDependencies": {
     "playwright-core": "1.47.2"

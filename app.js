@@ -251,7 +251,12 @@ function alertSheet(who) {
   sheet.onclick = e => { if (e.target === sheet) close(); };
   sheet.onkeydown = e => { if (e.key === 'Escape') close(); };
   $('#subNo').onclick = close;
-  $('#sub').addEventListener('click', () => { LS.set('alertsOn:' + tp, true); if (isIOS) copyText(tp, 'הועתק. עכשיו מדביקים ב-ntfy'); });
+  $('#sub').addEventListener('click', () => {
+    LS.set('alertsOn:' + tp, true);
+    const b = $('#alerts');
+    if (b) { b.classList.add('on'); b.innerHTML = I.bell + 'התראות על איחור: מופעלות'; }
+    if (isIOS) copyText(tp, 'הועתק. עכשיו מדביקים ב-ntfy');
+  });
   $('#store').focus();
 }
 
