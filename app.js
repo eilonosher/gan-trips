@@ -191,6 +191,70 @@ function scheduleNotif(t) {
     else plain();
   }, ms);
 }
+// ---------- late alerts: a push scheduled on the relay at the return time, cancelled when the group is back.
+// Phones get them through the free ntfy app, subscribed once to the teacher's or the manager's channel ----------
+const GRACE = 15 * 60000;
+const nameKey = n => [...String(n || '')].reduce((a, c) => (a * 31 + c.charCodeAt(0)) >>> 0, 7).toString(36);
+const alertTopic = who => cfg?.t ? cfg.t + (who ? 'g' + nameKey(who) : 'm') : null;
+function queueAlerts(items) {
+  if (!cfg?.t) return;
+  const made = Date.now(), dels = items.filter(a => a.del).map(a => a.sid);
+  const q = (LS.get('alerts') || []).filter(a => !(dels.includes(a.sid) && !a.del) && made - a.made < KEEP_H * 3600000);
+  LS.set('alerts', [...q, ...items.map(a => ({ ...a, made }))].slice(-30));
+  flushAlerts();
+}
+function scheduleAlerts(t) {
+  const at = remindAt(t), id = tripId(t);
+  queueAlerts([
+    { tp: alertTopic(t.by), sid: 't' + id, at, title: 'עבר זמן החזרה מהטיול', message: `חזרתם מ${t.dest}? לסמן "חזרנו לגן" באפליקציה`, click: linkFor(cfg) },
+    { tp: alertTopic(), sid: 'm' + id, at: at + GRACE, title: `${t.by} עוד לא חזרה מהטיול`, message: `${t.dest}, ${t.kids} ילדים. הייתה אמורה לחזור ב-${hhmm(at)}`, click: linkFor(cfg) + '&dash' },
+  ]);
+}
+const cancelAlerts = t => queueAlerts([{ tp: alertTopic(t.by), sid: 't' + tripId(t), del: 1 }, { tp: alertTopic(), sid: 'm' + tripId(t), del: 1 }]);
+const alertNow = (title, message) => queueAlerts([{ tp: alertTopic(), sid: 'n' + Date.now().toString(36), title, message, click: linkFor(cfg) + '&dash' }]);
+async function flushAlerts() {
+  if (flushAlerts.busy) return;
+  flushAlerts.busy = true;
+  clearTimeout(flushAlerts.t);
+  try {
+    for (let q; (q = LS.get('alerts') || []).length;) {
+      const a = q[0];
+      // a send still on its way (the page just left for WhatsApp) must land before it is sent again, or the relay keeps both
+      if (a.tried && Date.now() - a.tried < RECHECK) { flushAlerts.t = setTimeout(flushAlerts, RECHECK - (Date.now() - a.tried) + 200); break; }
+      LS.set('alerts', q.map((x, i) => i ? x : { ...x, tried: Date.now() }));
+      const req = a.del ? fetch(NTFY + a.tp + '/' + a.sid, { method: 'DELETE', keepalive: true })
+        : fetch(NTFY, { method: 'POST', keepalive: true, body: JSON.stringify({ topic: a.tp, sequence_id: a.sid, title: a.title, message: a.message, click: a.click, tags: ['warning'], priority: 5, ...(a.at ? { delay: String(Math.round(Math.max(a.at, Date.now() + 15000) / 1000)) } : {}) }) });
+      const ok = await req.then(r => r.ok || (r.status >= 400 && r.status < 500 && r.status !== 429), () => false);
+      if (!ok) { flushAlerts.t = setTimeout(flushAlerts, RECHECK); break; }
+      LS.set('alerts', (LS.get('alerts') || []).filter(x => !(x.sid === a.sid && !x.del === !a.del)));
+    }
+  } finally { flushAlerts.busy = false; }
+}
+window.addEventListener('online', flushAlerts);
+function alertSheet(who) {
+  const tp = alertTopic(who), mine = who ? `של ${who}` : 'של המנהלת';
+  const sheet = document.createElement('div');
+  sheet.className = 'sheet';
+  sheet.setAttribute('role', 'dialog'); sheet.setAttribute('aria-modal', 'true'); sheet.setAttribute('aria-label', 'קבלת התראות');
+  sheet.innerHTML = `<div class="card"><div class="grab"></div>
+    ${head(I.bell, 'התראות לטלפון', who ? 'אם עבר זמן החזרה ועוד לא סימנת "חזרנו לגן", הטלפון יצלצל' : 'הטלפון יצלצל כשקבוצה לא חזרה בזמן, או כשחזרו פחות ילדים', 'o')}
+    <ol class="steps">
+      <li><span>מתקינים את האפליקציה החינמית <b>ntfy</b>. פעם אחת בלבד.</span>
+        <a class="btn soft" id="store" href="${isIOS ? 'https://apps.apple.com/app/ntfy/id1625396347' : 'https://play.google.com/store/apps/details?id=io.heckel.ntfy'}" target="_blank" rel="noopener">${I.plus}התקנת ntfy</a></li>
+      <li><span>חוזרים לכאן ולוחצים:</span>
+        ${isIOS ? `<button class="btn ok" id="sub">${I.copy}העתקת שם הערוץ</button><small class="hint">ב-ntfy לוחצים על <b>+</b>, מדביקים ולוחצים Subscribe</small>`
+          : `<a class="btn ok" id="sub" href="ntfy://ntfy.sh/${tp}?display=${encodeURIComponent('טיולים ' + mine)}">${I.bell}הפעלת ההתראות</a>`}</li>
+    </ol>
+    <div class="center"><button class="link" id="subNo">סגירה</button></div></div>`;
+  document.body.appendChild(sheet);
+  const close = () => { sheet.classList.add('out'); setTimeout(() => sheet.remove(), 200); };
+  sheet.onclick = e => { if (e.target === sheet) close(); };
+  sheet.onkeydown = e => { if (e.key === 'Escape') close(); };
+  $('#subNo').onclick = close;
+  $('#sub').addEventListener('click', () => { LS.set('alertsOn:' + tp, true); if (isIOS) copyText(tp, 'הועתק. עכשיו מדביקים ב-ntfy'); });
+  $('#store').focus();
+}
+
 const outMsg = t => `🚌 *יציאה לטיול*\nגן: ${cfg.gan}\nגננת: ${t.by || me()}\nיעד: ${t.dest}\nילדים: ${t.kids}\nאנשי צוות: ${t.staff}\nשעת יציאה: ${when(t.start)}` + (t.eta ? `\nחזרה משוערת: ${when(t.eta, t.start)}` : '');
 
 I.x = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>';
@@ -231,7 +295,7 @@ const hero = ({ theme = 'sky', kind = 'home', sub, user, body = '' }) => `
   </header>`;
 
 const stepper = (id, val, label, step = 1) => `
-  <div class="field"><div class="lbl">${label}</div>
+  <div class="field"><label class="lbl" for="${id}">${label}</label>
     <div class="stepper"><button type="button" class="pl" data-step="${id}" data-d="${step}" aria-label="הוספה">${I.plus}</button><input id="${id}" type="number" inputmode="numeric" min="0" value="${esc(val)}" placeholder="0"><button type="button" data-step="${id}" data-d="-${step}" aria-label="הפחתה">−</button></div></div>`;
 function bindSteppers() {
   app.querySelectorAll('[data-step]').forEach(b => b.onclick = () => {
@@ -268,6 +332,8 @@ function iosManifest() {
     icons: [{ src: abs('icon-192.png'), sizes: '192x192', type: 'image/png' }, { src: abs('icon-512.png'), sizes: '512x512', type: 'image/png' }] };
   l.href = 'data:application/manifest+json;charset=utf-8,' + encodeURIComponent(JSON.stringify(m));
 }
+const quiet = (root = document) => root.querySelectorAll('svg:not([aria-hidden]),.av').forEach(x => x.setAttribute('aria-hidden', 'true'));
+new MutationObserver(m => m.forEach(r => r.addedNodes.forEach(n => n.nodeType === 1 && quiet(n)))).observe(document.body, { childList: true, subtree: true });
 function render(force) {
   clearInterval(render.tick); clearInterval(render.poll);
   document.querySelector('.sheet')?.remove();
@@ -276,6 +342,7 @@ function render(force) {
   iosManifest();
   document.body.dataset.screen = screen;
   ({ setup: setupScreen, pick: pickScreen, home: homeScreen, trip: tripScreen, done: doneScreen, dash: dashScreen })[screen]();
+  quiet();
   window.scrollTo(0, 0);
 }
 
@@ -473,22 +540,23 @@ function homeScreen() {
     ${hero({ kind: 'home', user: me(), body: `<p class="pre">${greet},</p><h1>${esc(me())}</h1>` })}
     <div class="body">
       <section class="card">
-        <div class="field"><div class="lbl">לאן יוצאים?</div>${inp(I.pin, `<input id="dest" placeholder="למשל: הגינה הציבורית" value="${esc(last.dest || '')}">`)}
+        <div class="field"><label class="lbl" for="dest">לאן יוצאים?</label>${inp(I.pin, `<input id="dest" placeholder="למשל: הגינה הציבורית" value="${esc(last.dest || '')}">`)}
           ${dests().length ? `<div class="seg quick" id="dests">${dests().map(d => `<button type="button" data-dest="${esc(d)}"${d === last.dest ? ' class="on"' : ''}>${esc(d)}</button>`).join('')}</div>` : ''}</div>
         <div class="grid2">
           ${stepper('kids', last.kids || '', `<span class="tag p">${I.kid}</span>ילדים`)}
           ${stepper('staff', last.staff || '', `<span class="tag v">${I.users}</span>אנשי צוות`)}
         </div>
-        <div class="field"><div class="lbl">חוזרים בעוד… <small>לא חובה</small></div>
+        <div class="field"><label class="lbl" for="eta">חוזרים בעוד… <small>לא חובה</small></label>
           <div class="seg quick" id="etas">${[60, 120, 180].map(m => `<button type="button" data-in="${m}">${m === 60 ? 'שעה' : m === 120 ? 'שעתיים' : '3 שעות'}</button>`).join('')}</div>
           ${inp(I.clock, '<input id="eta" type="text" inputmode="numeric" maxlength="5" dir="ltr" autocomplete="off" placeholder="או שעה מדויקת, למשל 15:30">')}</div>
       </section>
-      <div class="foot"><button class="link" id="switch">${I.swap}לא ${esc(me())}? החלפת גננת</button></div>
+      <div class="foot">${cfg?.t ? `<button class="link bell${LS.get('alertsOn:' + alertTopic(me())) ? ' on' : ''}" id="alerts">${I.bell}${LS.get('alertsOn:' + alertTopic(me())) ? 'התראות על איחור: מופעלות' : 'התראה לטלפון אם שכחתי לסמן חזרה'}</button>` : ''}${standalone() ? '' : `<p class="inst">${I.home}${isIOS ? 'להוספה למסך הבית: ב-Safari לוחצים על כפתור השיתוף ואז "הוספה למסך הבית"' : 'להוספה למסך הבית: בתפריט הדפדפן (⋮) בוחרים "התקנה" או "הוספה למסך הבית"'}</p>`}<button class="link" id="switch">${I.swap}לא ${esc(me())}? החלפת גננת</button></div>
     </div>
     <div class="dock"><button class="btn big go" id="go"><span class="bi">${I.bus}</span>יוצאים לטיול</button></div>`;
   bindSteppers();
   $('#switch').onclick = () => { setMe(null); render(); };
-  const pick = (box, b) => { box.querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b)); };
+  if ($('#alerts')) $('#alerts').onclick = () => alertSheet(me());
+  const pick = (box, b) => { box.querySelectorAll('button').forEach(x => { x.classList.toggle('on', x === b); x.setAttribute('aria-pressed', x === b); }); };
   app.querySelectorAll('[data-dest]').forEach(b => b.onclick = () => { $('#dest').value = b.dataset.dest; pick($('#dests'), b); });
   $('#dest').oninput = () => $('#dests') && pick($('#dests'), [...$('#dests').children].find(b => b.dataset.dest === $('#dest').value.trim()));
   app.querySelectorAll('[data-in]').forEach(b => b.onclick = () => {
@@ -525,6 +593,7 @@ function homeScreen() {
     LS.set('trip', t);
     LS.set('showDone', null);
     report('out', t);
+    scheduleAlerts(t);
     render();
     sendWhatsApp(outMsg(t));
   };
@@ -549,7 +618,7 @@ function tripScreen() {
       <p class="since">בטיול כבר <b class="timer" id="timer">${clock(Date.now() - t.start)}</b></p>
       <div id="late"></div>` })}
     <div class="body">
-      <section class="card">${stepper('kidsBack', t.kids, `<span class="tag g">${I.kid}</span>כשחוזרים: כמה ילדים חזרו?`)}<p class="hint" id="miss"></p></section>
+      <section class="card">${stepper('kidsBack', t.kids, `<span class="tag g">${I.kid}</span>כשחוזרים: כמה ילדים חזרו?`)}<p class="hint" id="miss" aria-live="polite"></p></section>
       <div class="foot">
         <button class="link" id="cal">${I.bell}תזכורת ביומן ל-${when(remindAt(t))}</button>
         <button class="link" id="resend">${I.wa}ההודעה לא נשלחה? שליחה שוב</button>
@@ -593,11 +662,13 @@ function tripScreen() {
     LS.set('lastDone', { dest: t.dest, back, kids: t.kids, at: now, took: now - t.start, msg });
     LS.set('showDone', true);
     report('back', t, { back });
+    cancelAlerts(t);
+    if (back < t.kids) alertNow(`${t.by} חזרה עם פחות ילדים`, `יצאו ${t.kids} ילדים וחזרו ${back}. ${t.dest}`);
     render();
     sendWhatsApp(msg);
   };
   $('#resend').onclick = () => sendWhatsApp(outMsg(t));
-  $('#cancel').onclick = () => { if (confirm('לבטל את הטיול בלי לשלוח הודעה?')) { report('cancel', t); LS.set('trip', null); render('home'); } };
+  $('#cancel').onclick = () => { if (confirm('לבטל את הטיול בלי לשלוח הודעה?')) { report('cancel', t); cancelAlerts(t); LS.set('trip', null); render('home'); } };
 }
 
 function doneScreen() {
@@ -680,11 +751,13 @@ function dashScreen() {
       ${out.length ? `<h2 class="dh2">בטיול עכשיו</h2>${out.map(card).join('')}` : ''}
       ${back.length ? `<h2 class="dh2">חזרו</h2><section class="rl">${back.map(row).join('')}</section>` : ''}
       <p class="fine">כל דיווח נמחק לבד אחרי ${KEEP_H} שעות. קבוצה שיצאה לפני יותר מ-${KEEP_H} שעות לא תופיע כאן, ואז בודקים בהודעות.</p>
+      ${cfg.t ? `<button class="btn soft" id="alerts">${I.bell}${LS.get('alertsOn:' + alertTopic()) ? 'התראות על איחור: מופעלות' : 'התראות לטלפון שלי על איחורים'}</button>` : ''}
       <footer class="dbf"><span id="upd"></span><button class="link" id="leave">חזרה לאפליקציה</button></footer>
     </div>`;
     $('#refresh').onclick = () => { $('#refresh').classList.add('go'); load(); };
     $('#leave').onclick = () => { history.replaceState(null, '', location.pathname + '#c=' + b64e(cfg)); render(); };
     if ($('#toSetup')) $('#toSetup').onclick = () => render('setup');
+    if ($('#alerts')) $('#alerts').onclick = () => alertSheet();
     upd();
   };
   const upd = () => { const u = $('#upd'); if (u) u.textContent = err ? 'אין חיבור. מנסה שוב' : last ? `עודכן ב-${hhmm(last)}` : ''; };
@@ -708,8 +781,9 @@ window.addEventListener('hashchange', () => { cfg = readConfig(); if (badLink &&
 const resync = () => { if (screen === 'setup' && !wantsSetup() && cfg) return; const c = readConfig(); if (c) cfg = c; if (route() !== screen) render(); };
 window.addEventListener('storage', e => { if (!e.key || ['trip', 'me', 'cfg', 'showDone', 'extraTeachers'].includes(e.key)) resync(); });
 window.addEventListener('pageshow', e => { if (e.persisted) resync(); });
-document.addEventListener('visibilitychange', () => { if (!document.hidden) { resync(); flush(); if (screen === 'dash') dashScreen.load?.(); } });
+document.addEventListener('visibilitychange', () => { if (!document.hidden) { resync(); flush(); flushAlerts(); if (screen === 'dash') dashScreen.load?.(); } });
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
 if (badLink && cfg) setTimeout(() => toast('הקישור לא שלם. נשארות ההגדרות הקודמות'), 300);
 render();
 flush();
+flushAlerts();

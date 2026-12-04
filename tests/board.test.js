@@ -241,4 +241,36 @@ test('the board updates by itself, and says so when the relay is down', async ()
   assert.equal(await m.locator('.gc').count(), 1, 'last known state kept');
 });
 
+test('late alerts: scheduled for the teacher and the manager, cancelled when the group is back; a missing child alerts now', async () => {
+  const { link, topic } = await newGan(['שירה']);
+  const sched = async tp => {
+    const r = await ntfy(NTFY + tp + '/json?poll=1&sched=1&since=12h');
+    assert.ok(r.ok, 'poll ' + r.status);
+    return (await r.text()).split('\n').filter(Boolean).map(l => JSON.parse(l));
+  };
+  const t = await goOut(link, 'שירה', { dest: 'החורשה', kids: 9, eta: '2359' });
+  const key = await t.evaluate(() => [alertTopic('שירה'), alertTopic()]);
+  assert.ok(key[0].startsWith(topic) && key[1] === topic + 'm' && key[0] !== key[1]);
+  const [mine, boss] = await waitFor(async () => {
+    const a = (await sched(key[0])).filter(m => m.event === 'message'), b = (await sched(key[1])).filter(m => m.event === 'message');
+    return a.length && b.length ? [a, b] : null;
+  }, 'both alerts scheduled');
+  assert.equal(mine.length, 1, JSON.stringify(mine)); assert.equal(boss.length, 1, JSON.stringify(boss));
+  assert.equal(mine[0].title, 'עבר זמן החזרה מהטיול');
+  assert.equal(boss[0].title, 'שירה עוד לא חזרה מהטיול');
+  assert.match(boss[0].message, /החורשה, 9 ילדים/);
+  assert.ok(boss[0].time - mine[0].time >= 14 * 60, 'manager is told 15 minutes after the teacher');
+  assert.ok(mine[0].time > Date.now() / 1000 + 60, 'not delivered yet');
+  await t.fill('#kidsBack', '8'); await t.tap('#back');
+  await t.waitForURL(/whatsapp|wa\.me/);
+  await t.goto(link);
+  await waitFor(async () => (await ls(t, 'alerts')) === null || (await ls(t, 'alerts')).length === 0, 'alerts queue empty', 60000, 3000);
+  const after = await sched(key[1]);
+  const left = sid => after.filter(m => m.sequence_id === sid).pop();
+  assert.equal(left(boss[0].sequence_id).event, 'message_delete', 'late alert cancelled');
+  const now = after.filter(m => m.event === 'message' && m.title === 'שירה חזרה עם פחות ילדים');
+  assert.equal(now.length, 1, JSON.stringify(after)); assert.match(now[0].message, /יצאו 9 ילדים וחזרו 8/);
+  assert.equal((await sched(key[0])).filter(m => m.sequence_id === mine[0].sequence_id).pop().event, 'message_delete');
+});
+
 test('no page errors in any test', () => assert.deepEqual(errors, []));

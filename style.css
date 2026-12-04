@@ -238,3 +238,15 @@ input[type=time]::-webkit-calendar-picker-indicator{display:none}
 #miss:empty{display:none}
 .hero.k-home .scene,.hero.k-trip .scene{height:78px}
 .hero.k-home .htext{padding-top:14px}
+.steps{margin:6px 0 10px;padding:0 22px 0 0;display:grid;gap:14px}
+.steps li{font-size:16px;line-height:1.45}
+.steps li span{display:block;margin-bottom:8px}
+.steps .btn{text-decoration:none;margin:0}
+.steps .hint{display:block;margin-top:6px;font-size:14px;color:var(--muted)}
+.link.bell{color:#b45309;font-weight:600}
+.link.bell.on{color:#047857}
+.db #alerts{margin:10px 0 0}
+:focus-visible{outline:3px solid #1c1b3a;outline-offset:3px;border-radius:12px}
+@media (prefers-reduced-motion:reduce){*,*:before,*:after{animation:none!important;transition:none!important;scroll-behavior:auto!important}}
+.inst{display:flex;gap:8px;align-items:flex-start;font-size:14px;line-height:1.45;color:var(--muted);background:var(--field);border-radius:14px;padding:10px 12px;margin:4px 0 6px;text-align:start}
+.inst svg{flex:none;font-size:18px;margin-top:2px}
