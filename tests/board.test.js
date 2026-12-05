@@ -1,5 +1,5 @@
 // End-to-end tests against the real ntfy.sh server (no mocks of the relay).
-// Run: npm test   (needs Chrome: set CHROME=/path/to/chrome if it is not found)
+// Run: npm run test:live; RELAY=http://127.0.0.1:8591/ npm run test:live uses a local `ntfy serve` instead (needs Chrome: set CHROME=/path/to/chrome if it is not found)
 const { test, before, after } = require('node:test');
 const assert = require('node:assert/strict');
 const { spawn } = require('node:child_process');
@@ -11,6 +11,10 @@ const ROOT = path.join(__dirname, '..');
 const PORT = 5100 + Math.floor(Math.random() * 800);
 const BASE = `http://127.0.0.1:${PORT}/`;
 const NTFY = 'https://ntfy.sh/';
+// RELAY=http://127.0.0.1:8591/ runs the same tests against a self-hosted ntfy server (same software, no shared-IP quota)
+const RELAY = process.env.RELAY ? process.env.RELAY.replace(/\/?$/, '/') : null;
+const toRelay = u => RELAY ? u.replace(NTFY, RELAY) : u;
+const relayFetch = r => r.fetch(RELAY ? { url: toRelay(r.request().url()) } : undefined);
 const PIN = '916839';
 const CHROME = process.env.CHROME || ['/home/ubuntu/.local/bin/google-chrome', '/usr/bin/google-chrome', '/usr/bin/chromium'].find(p => fs.existsSync(p));
 
@@ -27,6 +31,7 @@ after(async () => { await browser?.close(); server?.kill(); });
 
 async function phone() {
   const ctx = await browser.newContext({ ...devices['iPhone 13'], serviceWorkers: 'block' });
+  if (RELAY) await ctx.route(u => u.hostname === 'ntfy.sh', async r => { try { await r.fulfill({ response: await relayFetch(r) }); } catch { await r.abort('connectionrefused').catch(() => {}); } });
   await ctx.route(/wa\.me|whatsapp/, r => r.fulfill({ body: 'whatsapp', contentType: 'text/html' }));
   const p = await ctx.newPage();
   p.on('dialog', d => d.accept());
@@ -45,7 +50,7 @@ async function ntfy(url, opts) {
     const gap = lastNtfy + 5500 - Date.now();
     if (gap > 0) await sleep(gap);
     lastNtfy = Date.now();
-    r = await fetch(url, { cache: 'no-store', ...opts });
+    r = await fetch(toRelay(url), { cache: 'no-store', ...opts });
     if (r.status !== 429) return r;
   }
   return r;
@@ -183,7 +188,7 @@ test('no connection to the relay: WhatsApp still opens, the report is sent later
 test('server got the report but the answer was lost: the retry does not duplicate it', async () => {
   const { link, topic } = await newGan(['שירה']);
   const p = await phone();
-  await p.context().route(u => u.href === NTFY + topic, async r => { if (r.request().method() === 'POST') { await r.fetch(); return r.abort('connectionreset'); } r.continue(); });
+  await p.context().route(u => u.href === NTFY + topic, async r => { if (r.request().method() === 'POST') { await relayFetch(r); return r.abort('connectionreset'); } r.fallback(); });
   await p.goto(link);
   await p.locator('.name', { hasText: 'שירה' }).tap();
   await p.fill('#dest', 'הים'); await p.fill('#kids', '9'); await p.fill('#staff', '2');
